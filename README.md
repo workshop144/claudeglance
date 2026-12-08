@@ -4,6 +4,8 @@ A lightweight macOS menu bar app that shows your [Claude.ai](https://claude.ai)
 plan usage in real time — session %, weekly %, Sonnet %, and time-until-reset —
 without opening a browser.
 
+<p><img src="docs/images/menubar.png" alt="Menu bar" height="22"><br><img src="docs/images/menu.png" alt="ClaudeGlance menu" width="343"></p>
+
 > Fork of [adntgv/claude-usage-systray](https://github.com/adntgv/claude-usage-systray)
 > with reset countdowns, granular menu-bar toggles, a redesigned settings
 > window, a universal (Intel + Apple Silicon) build, and a fix for the
