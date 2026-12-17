@@ -1252,18 +1252,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
         }
         // When Gemini fallback is active (auto-prepared at Claude's limit or
-        // manually enabled), surface its live headline % right in the menu bar
-        // alongside Claude (e.g. "100% · Gemini 14%").
+        // manually enabled), surface its live 5h/7d readout right in the menu
+        // bar alongside Claude (e.g. "100% → Gemini 28%/14%").
         if providerManager.isFallbackActive {
             let valueText = inlineFallbackValueText(
                 snapshot: geminiService.currentSnapshot,
                 hasLoaded: geminiService.hasLoaded,
                 hasError: geminiService.error != nil,
-                showFiveHour: settings.showFiveHour,
-                showSevenDay: settings.showSevenDay,
                 showRemaining: settings.showRemaining
             )
-            let sep = title.length > 0 ? " · " : ""
+            let sep = title.length > 0 ? " → " : ""
             title.append(NSAttributedString(
                 string: "\(sep)Gemini ",
                 attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
@@ -1274,7 +1272,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 button.toolTip = geminiErr
             }
         }
-        if settings.showHealth {
+        if shouldShowClaudeHealthDot(
+            showHealth: settings.showHealth,
+            claudeFiveHour: snapshot.fiveHourUtilization,
+            claudeSevenDay: snapshot.sevenDayUtilization,
+            claudeLoaded: loaded
+        ) {
             let prefix = title.length > 0 ? " " : ""
             title.append(NSAttributedString(
                 string: "\(prefix)\u{25CF}",
@@ -1353,16 +1356,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.toolTip = geminiService.error ?? "Gemini (Antigravity) quota"
 
         var segments: [String] = []
-        func pct(_ util: Int?) -> String {
-            guard loaded, let util else { return "–%" }
-            return "\(displayedUsagePercent(utilization: util, showRemaining: settings.showRemaining))%"
-        }
-        if settings.showFiveHour, snapshot.fiveHour != nil || !loaded {
-            segments.append(pct(snapshot.fiveHour?.utilization))
-        }
-        if settings.showSevenDay, snapshot.sevenDay != nil || !loaded {
-            segments.append(pct(snapshot.sevenDay?.utilization))
-        }
+        let primaryText = inlineFallbackValueText(
+            snapshot: snapshot,
+            hasLoaded: loaded,
+            hasError: geminiService.error != nil,
+            showRemaining: settings.showRemaining
+        )
+        segments.append(primaryText)
         if settings.showFiveHourReset, let resetAt = snapshot.fiveHour?.resetAt {
             segments.append(formatTimeRemainingCompact(until: resetAt))
         }
@@ -1410,14 +1410,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if !settings.showMenuBarIcon {
             button.image = nil
-            if !segments.isEmpty {
-                button.attributedTitle = title
-            } else {
-                let fallbackPct = pct(snapshot.sevenDay?.utilization ?? snapshot.fiveHour?.utilization)
-                button.attributedTitle = NSAttributedString(
-                    string: "Gemini \(fallbackPct)",
-                    attributes: [.font: font, .foregroundColor: NSColor.labelColor])
-            }
+            button.attributedTitle = title
             return
         }
 

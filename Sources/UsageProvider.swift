@@ -98,23 +98,6 @@ struct ProviderSnapshot: Equatable {
         sevenDay?.utilization ?? fiveHour?.utilization
     }
 
-    /// Single concise utilization percentage for the inline menu-bar fallback
-    /// readout (e.g. "100% · Gemini 14%"), honoring which windows the user chose
-    /// to show in their menu bar.
-    func inlineUtilization(showFiveHour: Bool, showSevenDay: Bool) -> Int? {
-        switch (showFiveHour, showSevenDay) {
-        case (true, false):
-            return fiveHour?.utilization ?? sevenDay?.utilization
-        case (false, true):
-            return sevenDay?.utilization ?? fiveHour?.utilization
-        case (true, true), (false, false):
-            if let f = fiveHour?.utilization, let w = sevenDay?.utilization {
-                return max(f, w)
-            }
-            return sevenDay?.utilization ?? fiveHour?.utilization
-        }
-    }
-
     static func placeholder(for provider: ProviderID) -> ProviderSnapshot {
         ProviderSnapshot(
             provider: provider,
@@ -255,24 +238,48 @@ func clampedFallbackThreshold(_ threshold: Int) -> Int {
     min(100, max(80, threshold))
 }
 
-/// Formats the compact inline fallback value shown in the menu bar alongside
-/// Claude when Gemini is active (e.g. "14%", "–%" while loading, or "!" on error).
+/// Formats the compact menu-bar fallback readout shown alongside Claude
+/// ("28%/14%" when both 5h and weekly windows exist, "14%" for weekly-only,
+/// "–%" while loading, or "!" on error). Always includes Gemini's 5h window
+/// when reported even if Claude's 5h toggle is off (e.g. Claude Ultra).
 func inlineFallbackValueText(
     snapshot: ProviderSnapshot,
     hasLoaded: Bool,
     hasError: Bool,
-    showFiveHour: Bool,
-    showSevenDay: Bool,
     showRemaining: Bool
 ) -> String {
     guard hasLoaded else {
         return hasError ? "!" : "–%"
     }
-    guard let util = snapshot.inlineUtilization(showFiveHour: showFiveHour, showSevenDay: showSevenDay) else {
+    func fmt(_ util: Int) -> String {
+        "\(displayedUsagePercent(utilization: util, showRemaining: showRemaining))%"
+    }
+    switch (snapshot.fiveHour?.utilization, snapshot.sevenDay?.utilization) {
+    case let (five?, week?):
+        return "\(fmt(five))/\(fmt(week))"
+    case let (five?, nil):
+        return fmt(five)
+    case let (nil, week?):
+        return fmt(week)
+    case (nil, nil):
         return "–%"
     }
-    let shown = displayedUsagePercent(utilization: util, showRemaining: showRemaining)
-    return "\(shown)%"
+}
+
+/// Hide Claude's menu-bar health dot when Claude is already capped at 100%
+/// (you can't use Claude right now anyway, and it keeps the fallback readout
+/// `100% → Gemini 28%/14%` clean). The health row stays available in the menu.
+func shouldShowClaudeHealthDot(
+    showHealth: Bool,
+    claudeFiveHour: Int,
+    claudeSevenDay: Int,
+    claudeLoaded: Bool
+) -> Bool {
+    guard showHealth else { return false }
+    if claudeLoaded && max(claudeFiveHour, claudeSevenDay) >= 100 {
+        return false
+    }
+    return true
 }
 
 /// Active provider resolution: never leaves the user stranded on a disabled
