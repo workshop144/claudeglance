@@ -1246,30 +1246,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Usage segments render in the neutral label color; the optional health
         // dot is the one colored element (its color carries the information).
         let title = NSMutableAttributedString()
-        if !segments.isEmpty {
-            title.append(NSAttributedString(
-                string: segments.joined(separator: " · "),
-                attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
-        }
-        // When Gemini fallback is active (auto-prepared at Claude's limit or
-        // manually enabled), surface its live 5h/7d readout right in the menu
-        // bar alongside Claude (e.g. "100% → Gemini 28%/14%").
-        if providerManager.isFallbackActive {
+        let collapsedClaude = shouldCollapseCappedClaudeInMenuBar(
+            claudeFiveHour: snapshot.fiveHourUtilization,
+            claudeSevenDay: snapshot.sevenDayUtilization,
+            claudeLoaded: loaded,
+            fallbackActive: providerManager.isFallbackActive
+        )
+        if collapsedClaude {
             let valueText = inlineFallbackValueText(
                 snapshot: geminiService.currentSnapshot,
                 hasLoaded: geminiService.hasLoaded,
                 hasError: geminiService.error != nil,
                 showRemaining: settings.showRemaining
             )
-            let sep = title.length > 0 ? " → " : ""
             title.append(NSAttributedString(
-                string: "\(sep)Gemini ",
+                string: "\u{00D8} \u{2192}Gemini ",
                 attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
             title.append(NSAttributedString(
                 string: valueText,
                 attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
             if button.toolTip == nil, let geminiErr = geminiService.error {
                 button.toolTip = geminiErr
+            }
+        } else {
+            if !segments.isEmpty {
+                title.append(NSAttributedString(
+                    string: segments.joined(separator: " · "),
+                    attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+            }
+            // When Gemini fallback is active (auto-prepared at 99% or manually
+            // enabled), surface its live 5h/7d readout right alongside Claude.
+            if providerManager.isFallbackActive {
+                let valueText = inlineFallbackValueText(
+                    snapshot: geminiService.currentSnapshot,
+                    hasLoaded: geminiService.hasLoaded,
+                    hasError: geminiService.error != nil,
+                    showRemaining: settings.showRemaining
+                )
+                let sep = title.length > 0 ? " \u{2192}" : ""
+                title.append(NSAttributedString(
+                    string: "\(sep)Gemini ",
+                    attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
+                title.append(NSAttributedString(
+                    string: valueText,
+                    attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+                if button.toolTip == nil, let geminiErr = geminiService.error {
+                    button.toolTip = geminiErr
+                }
             }
         }
         if shouldShowClaudeHealthDot(

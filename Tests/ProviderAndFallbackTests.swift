@@ -503,4 +503,12 @@ final class ProviderSettingsAndClipboardTests: XCTestCase {
         XCTAssertFalse(shouldShowClaudeHealthDot(showHealth: false, claudeFiveHour: 10, claudeSevenDay: 10, claudeLoaded: true))
         XCTAssertTrue(shouldShowClaudeHealthDot(showHealth: true, claudeFiveHour: 0, claudeSevenDay: 0, claudeLoaded: false))
     }
+
+    func testCollapsedCappedClaudeRequires100AndActiveFallback() {
+        XCTAssertTrue(shouldCollapseCappedClaudeInMenuBar(claudeFiveHour: 0, claudeSevenDay: 100, claudeLoaded: true, fallbackActive: true))
+        XCTAssertTrue(shouldCollapseCappedClaudeInMenuBar(claudeFiveHour: 100, claudeSevenDay: 20, claudeLoaded: true, fallbackActive: true))
+        XCTAssertFalse(shouldCollapseCappedClaudeInMenuBar(claudeFiveHour: 0, claudeSevenDay: 99, claudeLoaded: true, fallbackActive: true))
+        XCTAssertFalse(shouldCollapseCappedClaudeInMenuBar(claudeFiveHour: 0, claudeSevenDay: 100, claudeLoaded: true, fallbackActive: false))
+        XCTAssertFalse(shouldCollapseCappedClaudeInMenuBar(claudeFiveHour: 0, claudeSevenDay: 100, claudeLoaded: false, fallbackActive: true))
+    }
 }

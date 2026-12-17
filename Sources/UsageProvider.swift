@@ -282,6 +282,18 @@ func shouldShowClaudeHealthDot(
     return true
 }
 
+/// Whether Claude is completely capped (100% on an active window) while a
+/// fallback provider is active — in that state the menu bar collapses Claude's
+/// "100%" into a muted "Ø" leading into "→Gemini 28%/14%".
+func shouldCollapseCappedClaudeInMenuBar(
+    claudeFiveHour: Int,
+    claudeSevenDay: Int,
+    claudeLoaded: Bool,
+    fallbackActive: Bool
+) -> Bool {
+    claudeLoaded && fallbackActive && max(claudeFiveHour, claudeSevenDay) >= 100
+}
+
 /// Active provider resolution: never leaves the user stranded on a disabled
 /// provider. Pure helper so menu/bar rendering always agrees.
 func effectiveActiveProvider(selected: ProviderID, fallbackActive: Bool) -> ProviderID {
