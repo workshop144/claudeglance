@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-11-11 by Claude: first live Sparkle update (1.9.0 to 1.9.1) worked with no Keychain prompt. Security sweep leftovers (release main-gate and `release` environment, L5; expiring scope fallback, L3; quoted statusline command, L9; Sparkle path read) are merged but unreleased: they ship in the next version.
+Last updated: 2026-12-16 for v1.10.0: added configurable Secondary and Third fallback providers (Gemini via `agy usage --json`, Codex via `codex app-server --stdio` `account/rateLimits/read`), cascading auto-enable at 99-100% with per-window reset stand-down, muted `Ø ->Provider` menu-bar collapse at 100% Claude, dynamic 2- or 3-pill menu switcher, provider-aware notifications and Copy usage, and docs (D-014). Ready for PR to `main` and v1.10.0 release.
 
 ## Phases (release lines)
 
@@ -19,6 +19,9 @@ Last updated: 2026-11-11 by Claude: first live Sparkle update (1.9.0 to 1.9.1) w
 - [x] v1.9.0 Sparkle auto-update [13] (released 2026-11-11, PR #37), plan in docs/plans/v1.9-sparkle.md (D-010, D-011)
 - [x] v1.9.1 Copy usage to clipboard [31] (released 2026-11-11, PR #42): menu item,
   `usageClipboardText` in CopyUsage.swift, 3 tests
+- [x] v1.10.0 Fallback providers (Gemini and Codex, D-014): `UsageProvider.swift`,
+  `GeminiUsageService.swift`, `CodexUsageService.swift`, Secondary/Third Settings pickers,
+  dynamic pill switcher, provider-aware notifications and Copy usage, 39 new tests
 - [ ] Exploratory: real prepaid balance [23], multi-account [24], WidgetKit [25] (parked, D-012). Not started, demand unvalidated.
 
 ## What is true now

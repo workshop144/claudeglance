@@ -435,8 +435,8 @@ final class UsageService: ObservableObject {
                         UsageSample(time: Date(), utilization: fiveHourUtil),
                         to: self.fiveHourSamples)
                     HistoryStore.shared.record(fiveHour: fiveHourUtil, sevenDay: sevenDayUtil, sonnet: sonnetUtil)
-                    self.currentUsage = snapshot
                     self.hasLoaded = true
+                    self.currentUsage = snapshot
                     self.error = nil
                     self.isLoading = false
                     self.scheduleTimer(interval: self.normalInterval)

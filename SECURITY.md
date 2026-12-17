@@ -41,6 +41,13 @@ app refuses an unsigned feed and an update whose signature does not match the
 public key built into it, and macOS also checks the update's Developer ID
 signature. Reports about the update path are welcome too.
 
+Optional fallback providers (1.10.0 on) invoke the user's locally installed
+Antigravity CLI (`agy usage --json`) or Codex CLI (`codex app-server --stdio`,
+sending `account/rateLimits/read`) directly via `Process` with no shell
+interpolation and a 15-second timeout. They run only when explicitly enabled or
+auto-triggered by a configured fallback slot, and ClaudeGlance never reads,
+caches, or transmits Google or OpenAI credentials itself.
+
 > Note: the browser flow reuses Claude's **public** OAuth client (the same public
 > client the Claude Code CLI uses; no client secret is involved). There is no
 > separate third-party client registration for usage apps, so this reuse is

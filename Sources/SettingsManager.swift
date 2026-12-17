@@ -45,6 +45,17 @@ final class SettingsManager: ObservableObject {
     func setShowRemaining(_ enabled: Bool) { settings.showRemaining = enabled }
     func setShowMenuBarIcon(_ enabled: Bool) { settings.showMenuBarIcon = enabled }
     func setUsageRefreshMinutes(_ minutes: Int) { settings.usageRefreshMinutes = clampedRefreshMinutes(minutes) }
+    func setFallbackSlots(secondary: ProviderID?, tertiary: ProviderID?) {
+        let norm = normalizedFallbackSlots(secondary: secondary, tertiary: tertiary)
+        settings.secondaryFallback = norm.secondary
+        settings.tertiaryFallback = norm.tertiary
+    }
+    func setGeminiFallbackEnabled(_ enabled: Bool) { settings.geminiFallbackEnabled = enabled }
+    func setGeminiAutoEnable(_ enabled: Bool) { settings.geminiAutoEnable = enabled }
+    func setGeminiAutoEnableThreshold(_ threshold: Int) {
+        settings.geminiAutoEnableThreshold = clampedFallbackThreshold(threshold)
+    }
+    func setActiveProvider(_ provider: ProviderID) { settings.activeProvider = provider }
     func resetToDefaults() { settings = AppSettings() }
 
     // MARK: - Launch at login
