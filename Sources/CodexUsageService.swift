@@ -242,7 +242,8 @@ func runCodexRateLimitsRPC(executablePath: String, timeout: TimeInterval = 15) a
                 }
             }
 
-            writeLine(#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"claudeglance","version":"1.9.1"}}}"#)
+            let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.10.0"
+            writeLine(#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"claudeglance","version":"\#(appVersion)"}}}"#)
 
             var buffer = Data()
             var sentRateRead = false

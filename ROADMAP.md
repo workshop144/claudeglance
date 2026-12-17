@@ -27,6 +27,7 @@ Status detail lives in [STATE.md](STATE.md); decisions in [docs/DECISIONS.md](do
 | v1.8.4 | Signed and notarized [6] | ✅ | shipped v1.8.4 |
 | v1.9 | Sparkle auto-update [13] | ✅ | shipped v1.9.0 (D-010, D-011) |
 | v1.9.1 | Copy usage to clipboard [31] | ✅ | shipped v1.9.1 |
+| v1.10.0 | Fallback providers (Gemini & Codex) | ✅ | shipped v1.10.0 (D-014) |
 | Hardening | Timezones, multi-monitor, big-jsonl streaming | ⬜ | ongoing, test first |
 | Exploratory | Prepaid balance [23], multi-account [24], widgets [25] | ⏸ | validate demand first (widgets: D-012) |
 | Exploratory | Sparkle beta channel | ⏸ | when outside testers exist (D-013) |
@@ -336,10 +337,10 @@ local jsonl and live in the menu bar:
 These are popular elsewhere but would bloat a glance app or dilute the Claude
 focus. Listed so the choice is explicit, not accidental:
 
-- **Multi-tool aggregation** (Codex / Copilot / OpenCode / Gemini). The single
-  biggest *universal* request across all repos — and exactly why ccusage and
-  agentsview feel sprawling. Staying **Claude-only is a deliberate
-  differentiator.** Revisit only if the audience clearly demands it.
+- **Multi-tool aggregation** (sprawling 30-provider dashboards). Still out of
+  scope; v1.10.0 (D-014) adds opt-in Secondary and Third fallback slots (Gemini
+  via `agy`, Codex via `codex`) while keeping the app Claude-primary, quiet by
+  default, and free of third-party credential scraping.
 - **Leaderboard / social submission** (viberank) — fun, off-brand for a quiet
   utility.
 - **Agent approve/deny + jump-to-terminal** (wangsen, TwilightVoyager) — a

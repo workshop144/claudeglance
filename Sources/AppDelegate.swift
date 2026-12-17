@@ -64,10 +64,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     sevenDay: usage.sevenDayUtilization,
                     hasLoaded: self.usageService.hasLoaded
                 )
+                let fallbackStoodDown = event?.transition == .autoDeactivated
                 self.handleFallbackTransition(event)
                 self.updateStatusItemAppearance()
                 self.checkForNotifications()
-                self.checkForResets()
+                self.checkForResets(fallbackStoodDown: fallbackStoodDown)
                 // Keep the statusline sidecar [#27] in step with the menu numbers.
                 StatusLineExporter.shared.export()
             }
@@ -1198,16 +1199,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         contextWasNeeded = contextNeeded
     }
 
-    private func handleFallbackTransition(_ event: (provider: ProviderID, transition: FallbackTransition)?) {
+    private func handleFallbackTransition(_ event: (upstream: ProviderID, provider: ProviderID, transition: FallbackTransition)?) {
         guard let event else { return }
         switch event.transition {
         case .autoActivated(let window, let util):
             if settingsManager.settings.notificationsEnabled {
-                sendNotification(
-                    title: "\(event.provider.displayName) fallback ready",
-                    body: "Usage reached \(util)% of the \(window) limit — \(event.provider.displayName) quota is now active in your menu.",
-                    isCritical: false
+                let note = fallbackActivatedNotification(
+                    upstream: event.upstream,
+                    fallback: event.provider,
+                    window: window,
+                    utilization: util
                 )
+                sendNotification(title: note.title, body: note.body, isCritical: note.isCritical)
             }
         case .autoDeactivated, .none:
             break
@@ -1608,7 +1611,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Fire a one-shot "reset" notification when a 5h/7d window rolls over after
     /// we were near its limit. Rollover detection lives in `ResetTracker`; every
     /// snapshot is fed to it so each boundary pings at most once.
-    private func checkForResets() {
+    private func checkForResets(fallbackStoodDown: Bool = false) {
         // The placeholder isn't a reading; feeding it would look like an idle window.
         guard usageService.hasLoaded else { return }
         let snapshot = usageService.currentUsage
@@ -1619,42 +1622,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if fiveHourResets.observe(resetAt: snapshot.fiveHourResetAt,
                                   utilization: snapshot.fiveHourUtilization,
                                   now: now, threshold: threshold), enabled {
-            sendNotification(title: "5-hour session reset",
-                             body: "Your session limit just reset — full quota available again.",
-                             isCritical: false)
+            let note = claudeResetNotification(window: "5-hour", fallbackStoodDown: fallbackStoodDown)
+            sendNotification(title: note.title, body: note.body, isCritical: note.isCritical)
         }
         if sevenDayResets.observe(resetAt: snapshot.sevenDayResetAt,
                                   utilization: snapshot.sevenDayUtilization,
                                   now: now, threshold: threshold), enabled {
-            sendNotification(title: "Weekly limit reset",
-                             body: "Your weekly limit just reset — full quota available again.",
-                             isCritical: false)
+            let note = claudeResetNotification(window: "weekly", fallbackStoodDown: fallbackStoodDown)
+            sendNotification(title: note.title, body: note.body, isCritical: note.isCritical)
         }
     }
 
     private func checkForNotifications() {
-        guard settingsManager.settings.notificationsEnabled else { return }
+        guard settingsManager.settings.notificationsEnabled, usageService.hasLoaded else { return }
         
         let usage = usageService.currentUsage.sevenDayUtilization
         let warningThreshold = Int(settingsManager.settings.warningThreshold)
         let criticalThreshold = Int(settingsManager.settings.criticalThreshold)
 
-        switch evaluateUsageAlert(usage: usage, warningThreshold: warningThreshold,
-                                  criticalThreshold: criticalThreshold, state: &usageAlertState) {
-        case .critical:
-            sendNotification(
-                title: "Critical: Claude Usage",
-                body: "You've used \(usage)% of your weekly quota. Consider pausing non-essential tasks.",
-                isCritical: true
+        if let alert = evaluateUsageAlert(usage: usage, warningThreshold: warningThreshold,
+                                          criticalThreshold: criticalThreshold, state: &usageAlertState) {
+            let configuredSecondary = providerManager.secondaryProvider.flatMap {
+                providerManager.isCLIAvailable($0) ? $0 : nil
+            }
+            let note = claudeUsageAlertNotification(
+                alert: alert,
+                usage: usage,
+                secondaryFallback: configuredSecondary
             )
-        case .warning:
-            sendNotification(
-                title: "Warning: Claude Usage",
-                body: "You've used \(usage)% of your weekly quota.",
-                isCritical: false
-            )
-        case nil:
-            break
+            sendNotification(title: note.title, body: note.body, isCritical: note.isCritical)
         }
     }
 

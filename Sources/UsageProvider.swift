@@ -461,6 +461,77 @@ func preferredInlineFallback(
     return first
 }
 
+// MARK: - Notification copy (pure, testable)
+
+struct NotificationCopy: Equatable {
+    let title: String
+    let body: String
+    let isCritical: Bool
+}
+
+/// Notification shown when an upstream provider crosses the fallback threshold
+/// and ClaudeGlance starts surfacing the configured Secondary or Third provider.
+/// Deliberately factual: reports what is now shown in the menu bar without
+/// claiming automatic failover happened or telling the user to switch tools.
+func fallbackActivatedNotification(
+    upstream: ProviderID,
+    fallback: ProviderID,
+    window: String,
+    utilization: Int
+) -> NotificationCopy {
+    let title = utilization >= 100
+        ? "\(upstream.displayName) \(window) limit reached (100%)"
+        : "\(upstream.displayName) \(window) usage at \(utilization)%"
+    let body = upstream == .claude
+        ? "Showing \(fallback.displayName) quota alongside Claude in your menu bar."
+        : "Showing \(fallback.displayName) quota in your menu bar."
+    return NotificationCopy(title: title, body: body, isCritical: false)
+}
+
+/// Notification for Claude's weekly warning/critical usage thresholds. Mentions
+/// the configured Secondary fallback calmly on critical alerts when available.
+func claudeUsageAlertNotification(
+    alert: UsageAlert,
+    usage: Int,
+    secondaryFallback: ProviderID?
+) -> NotificationCopy {
+    switch alert {
+    case .critical:
+        let suffix: String
+        if let secondaryFallback {
+            suffix = " \(secondaryFallback.displayName) is configured as your fallback."
+        } else {
+            suffix = " Consider pausing non-essential tasks."
+        }
+        return NotificationCopy(
+            title: "Critical: Claude Usage",
+            body: "You've used \(usage)% of your Claude weekly quota.\(suffix)",
+            isCritical: true
+        )
+    case .warning:
+        return NotificationCopy(
+            title: "Warning: Claude Usage",
+            body: "You've used \(usage)% of your Claude weekly quota.",
+            isCritical: false
+        )
+    }
+}
+
+/// Notification when Claude's 5-hour or weekly window resets after being
+/// constrained. Notes returning to Claude if an auto-activated fallback stood down.
+func claudeResetNotification(window: String, fallbackStoodDown: Bool) -> NotificationCopy {
+    let title = window == "weekly" ? "Claude weekly limit reset" : "Claude 5-hour session reset"
+    let label = window == "weekly" ? "weekly" : "session"
+    let suffix = fallbackStoodDown
+        ? "back to Claude in the menu bar."
+        : "full quota available again."
+    return NotificationCopy(
+        title: title,
+        body: "Your Claude \(label) limit just reset — \(suffix)",
+        isCritical: false
+    )
+}
+
 // MARK: - ProviderManager
 
 /// Coordinates the primary Claude provider, ordered Secondary/Third fallbacks
@@ -653,7 +724,7 @@ final class ProviderManager: ObservableObject {
     /// Re-evaluate Secondary (and cascade-stand-down Third) whenever a fresh
     /// Claude snapshot lands.
     @discardableResult
-    func evaluateClaudeUsage(fiveHour: Int, sevenDay: Int, hasLoaded: Bool) -> (provider: ProviderID, transition: FallbackTransition)? {
+    func evaluateClaudeUsage(fiveHour: Int, sevenDay: Int, hasLoaded: Bool) -> (upstream: ProviderID, provider: ProviderID, transition: FallbackTransition)? {
         guard hasLoaded, let sec = secondaryProvider else { return nil }
         let settings = settingsManager.settings
         let transition = secondaryTracker.evaluate(
@@ -669,14 +740,14 @@ final class ProviderManager: ObservableObject {
         switch transition {
         case .autoActivated:
             syncWithSettings()
-            return (sec, transition)
+            return (.claude, sec, transition)
         case .autoDeactivated:
             // Claude reset — stand down both Secondary and any cascaded Third.
             tertiaryTracker.reset()
             tertiaryAutoActivated = false
             settingsManager.setActiveProvider(.claude)
             syncWithSettings()
-            return (sec, transition)
+            return (.claude, sec, transition)
         case .none:
             return nil
         }
@@ -686,7 +757,7 @@ final class ProviderManager: ObservableObject {
     /// delivers a fresh snapshot. Only cascades when Secondary is active and a
     /// Third slot is explicitly configured.
     @discardableResult
-    func evaluateSecondaryUsage(_ provider: ProviderID) -> (provider: ProviderID, transition: FallbackTransition)? {
+    func evaluateSecondaryUsage(_ provider: ProviderID) -> (upstream: ProviderID, provider: ProviderID, transition: FallbackTransition)? {
         guard provider == secondaryProvider,
               let tert = tertiaryProvider,
               activeFallbacks.contains(provider),
@@ -707,13 +778,13 @@ final class ProviderManager: ObservableObject {
         switch transition {
         case .autoActivated:
             syncWithSettings()
-            return (tert, transition)
+            return (provider, tert, transition)
         case .autoDeactivated:
             if activeProvider == tert {
                 settingsManager.setActiveProvider(provider)
             }
             syncWithSettings()
-            return (tert, transition)
+            return (provider, tert, transition)
         case .none:
             return nil
         }

@@ -766,3 +766,63 @@ final class CodexUsageParsingTests: XCTestCase {
         XCTAssertNil(missing)
     }
 }
+
+// MARK: - Notification copy tests
+
+final class ProviderNotificationCopyTests: XCTestCase {
+    func testFallbackActivatedNotificationIsFactualForClaudeAndSecondaryCascade() {
+        let claudeCap = fallbackActivatedNotification(
+            upstream: .claude,
+            fallback: .gemini,
+            window: "weekly",
+            utilization: 100
+        )
+        XCTAssertEqual(claudeCap.title, "Claude weekly limit reached (100%)")
+        XCTAssertEqual(claudeCap.body, "Showing Gemini quota alongside Claude in your menu bar.")
+        XCTAssertFalse(claudeCap.isCritical)
+
+        let claudePrep = fallbackActivatedNotification(
+            upstream: .claude,
+            fallback: .codex,
+            window: "5-hour",
+            utilization: 99
+        )
+        XCTAssertEqual(claudePrep.title, "Claude 5-hour usage at 99%")
+        XCTAssertEqual(claudePrep.body, "Showing Codex quota alongside Claude in your menu bar.")
+
+        let cascade = fallbackActivatedNotification(
+            upstream: .gemini,
+            fallback: .codex,
+            window: "weekly",
+            utilization: 100
+        )
+        XCTAssertEqual(cascade.title, "Gemini weekly limit reached (100%)")
+        XCTAssertEqual(cascade.body, "Showing Codex quota in your menu bar.")
+    }
+
+    func testClaudeUsageAlertPopulatesConfiguredSecondaryWithoutBeingPushy() {
+        let withGemini = claudeUsageAlertNotification(alert: .critical, usage: 92, secondaryFallback: .gemini)
+        XCTAssertTrue(withGemini.isCritical)
+        XCTAssertEqual(withGemini.body, "You've used 92% of your Claude weekly quota. Gemini is configured as your fallback.")
+
+        let withCodex = claudeUsageAlertNotification(alert: .critical, usage: 95, secondaryFallback: .codex)
+        XCTAssertEqual(withCodex.body, "You've used 95% of your Claude weekly quota. Codex is configured as your fallback.")
+
+        let noFallback = claudeUsageAlertNotification(alert: .critical, usage: 90, secondaryFallback: nil)
+        XCTAssertEqual(noFallback.body, "You've used 90% of your Claude weekly quota. Consider pausing non-essential tasks.")
+
+        let warning = claudeUsageAlertNotification(alert: .warning, usage: 80, secondaryFallback: .gemini)
+        XCTAssertFalse(warning.isCritical)
+        XCTAssertEqual(warning.body, "You've used 80% of your Claude weekly quota.")
+    }
+
+    func testClaudeResetNotificationsIdentifyClaudeAndStandDown() {
+        let plain = claudeResetNotification(window: "weekly", fallbackStoodDown: false)
+        XCTAssertEqual(plain.title, "Claude weekly limit reset")
+        XCTAssertTrue(plain.body.contains("full quota available again"))
+
+        let stoodDown = claudeResetNotification(window: "5-hour", fallbackStoodDown: true)
+        XCTAssertEqual(stoodDown.title, "Claude 5-hour session reset")
+        XCTAssertTrue(stoodDown.body.contains("back to Claude in the menu bar"))
+    }
+}
