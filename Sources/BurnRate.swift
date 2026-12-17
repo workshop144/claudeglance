@@ -64,9 +64,15 @@ func elapsedFraction(resetAt: Date, windowLength: TimeInterval, now: Date = Date
 }
 
 /// Locale-aware short clock time for an ETA, e.g. "3:47 PM" or "15:47".
-func formatClockTime(_ date: Date) -> String {
+func formatClockTime(_ date: Date,
+                     timeZone: TimeZone = .current,
+                     locale: Locale = .current) -> String {
     let f = DateFormatter()
     f.timeStyle = .short
     f.dateStyle = .none
+    f.timeZone = timeZone
+    f.locale = locale
     return f.string(from: date)
+        .replacingOccurrences(of: "\u{202F}", with: " ")
+        .replacingOccurrences(of: "\u{00A0}", with: " ")
 }

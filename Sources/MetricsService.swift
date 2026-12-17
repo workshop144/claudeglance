@@ -115,13 +115,13 @@ func activeSeconds(_ times: [Date]) -> Int {
 /// `now`. Pure — feed it strings and a clock and it returns a `UsageMetrics`,
 /// with no filesystem access. This is the heart of the "Today" section and the
 /// part most worth testing (dedup, token sums, cache %, the day boundary).
-func aggregateMetrics(jsonlContents: [String], now: Date) -> UsageMetrics {
-    aggregateMetrics(entries: TranscriptParser().entries(in: jsonlContents), now: now)
+func aggregateMetrics(jsonlContents: [String], now: Date, calendar: Calendar = .current) -> UsageMetrics {
+    aggregateMetrics(entries: TranscriptParser().entries(in: jsonlContents), now: now, calendar: calendar)
 }
 
 /// The aggregation proper, over already-decoded transcript entries (the cached path).
-func aggregateMetrics(entries: [TranscriptEntry], now: Date) -> UsageMetrics {
-    let cal = Calendar.current
+func aggregateMetrics(entries: [TranscriptEntry], now: Date, calendar: Calendar = .current) -> UsageMetrics {
+    let cal = calendar
     let startToday = cal.startOfDay(for: now)
     guard let startYesterday = cal.date(byAdding: .day, value: -1, to: startToday) else { return .empty }
     let startMonth = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? startToday
@@ -300,7 +300,7 @@ final class MetricsService: ObservableObject {
             entries.append(contentsOf: fallbackCache.entries(modifiedSince: cutoff))
         }
 
-        var metrics = aggregateMetrics(entries: entries, now: now)
+        var metrics = aggregateMetrics(entries: entries, now: now, calendar: cal)
 
         // Fold this scan into the persisted archive and read the charts back out
         // of it. Claude Code deletes transcripts after `cleanupPeriodDays` (30 by
@@ -311,6 +311,6 @@ final class MetricsService: ObservableObject {
         metrics.dailyCost = archiveDailyCost(archive, since: lookbackStart, calendar: cal)
         metrics.archivedDailyTokens = archiveDailyTokens(archive, calendar: cal)
 
-        return (metrics, aggregateToolUsage(entries: entries, now: now))
+        return (metrics, aggregateToolUsage(entries: entries, now: now, calendar: cal))
     }
 }

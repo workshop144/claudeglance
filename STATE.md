@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-12-17 for v1.12.0 (multi-account Claude [24]): parameterized `OAuthLoginService` with an isolated second Keychain item (`ClaudeGlance-credentials-secondary`), added `SecondaryClaudeUsageService` and `ProviderID.claudeSecondary` with user-editable label, Settings sign-in controls, Usage credits support, Dashboard Usage headroom comparison (`100 - max(5h, 7d)`), updated CHANGELOG/README/SECURITY/ROADMAP, and 10 unit tests in `MultiAccountClaudeTests.swift`. Ready for PR to `main` and v1.12.0 release.
+Last updated: 2026-12-17 for v1.13.0 (hardening): multi-monitor window placement and off-screen rescue (`WindowPlacement.swift`), display/wake/timezone/midnight rollover observers in `AppDelegate.swift`, DST and duplicate-timestamp streak normalization in `Activity.swift`, parameterized calendars in `MetricsService.swift` and `ToolUsage.swift`, locale/timezone `formatClockTime`, Swift 6 `ImplicitStrongCapture` warning cleanup in `OAuthLoginService.swift`, OAuth scope posture tooltip in `SettingsView.swift`, and 12 hardening tests in `HardeningTests.swift`. Developing on `develop` for local preview before PR to `main`.
 
 ## Phases (release lines)
 
@@ -30,6 +30,11 @@ Last updated: 2026-12-17 for v1.12.0 (multi-account Claude [24]): parameterized 
   item `ClaudeGlance-credentials-secondary`, `SecondaryClaudeUsageService`,
   `ProviderID.claudeSecondary`, user-editable label, Settings sign-in UI, Usage credits row,
   Dashboard headroom comparison (`100 - max(5h, 7d)`), 10 new tests
+- [ ] v1.13.0 Hardening (in progress on `develop`): multi-monitor window placement and off-screen
+  rescue (`WindowPlacement.swift`), display/wake/timezone/midnight observers, DST duplicate-day
+  streak fix (`Activity.swift`), parameterized calendar metrics/tool aggregation, Keychain-free
+  XCTest guard in `OAuthLoginService.swift`, Swift 6 warning cleanup, OAuth scope tooltip,
+  12 new tests in `HardeningTests.swift`
 - [ ] Exploratory: real prepaid balance [23], WidgetKit [25] (parked, D-012). Not started, demand unvalidated.
 
 ## What is true now
@@ -293,7 +298,7 @@ check in CI, Keychain item re-created per build, PKCE plus loopback state bindin
   Claude Code OAuth client id, and the "Claude" name (guideline 5.2). Needs Anthropic's
   answer on the last two before any code. Also missing for MAS: PrivacyInfo.xcprivacy,
   LSApplicationCategoryType, ITSAppUsesNonExemptEncryption.
-- One Swift 6 concurrency note (`ImplicitStrongCapture`) appears in the Release build; not a failure.
+- Swift 6 concurrency note (`ImplicitStrongCapture` in `OAuthLoginService.swift`) resolved in v1.13.0.
 
 ## Next
 

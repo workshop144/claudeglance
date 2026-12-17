@@ -15,6 +15,7 @@
 		0A5539902838346BC1CC4924 /* MetricsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58363E6825D4E0B111A03DFD /* MetricsService.swift */; };
 		16BF940B052B4A948B9B1147 /* StatusLineExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7122E4ED4E2E86D4A2CC15E /* StatusLineExportTests.swift */; };
 		227E4B50B0C1AB3D14F120DF /* StorageAndServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20CCC751B4F5DAEC7E624CDE /* StorageAndServiceTests.swift */; };
+		247EBCD88392C2D8294642B2 /* WindowPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = E774FBF2A53CAB3369CCFE04 /* WindowPlacement.swift */; };
 		24CEB0FE4706A24ACBB1EDF5 /* PlanFit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FF3FB76AE9DEBA8DBC22A3F /* PlanFit.swift */; };
 		2D03BEEECC338E3613DAC90F /* StatusLineSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170AE89169EADCDEBB16662E /* StatusLineSetup.swift */; };
 		382F373955DE9A5AC38ACC84 /* UsageData.swift in Sources */ = {isa = PBXBuildFile; fileRef = D200048597B4157291EE1A2F /* UsageData.swift */; };
@@ -47,6 +48,7 @@
 		A0A38307B0E52D5BAA352F5C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A9C92B40480B46451A779F3E /* Assets.xcassets */; };
 		A8F5786D359DC59F12661A93 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15B60109596823E8B3049AE5 /* DashboardView.swift */; };
 		AE544F59981EFC7528DB706E /* BuildInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F3A98B4FB00A61798935BF6 /* BuildInfo.swift */; };
+		B179E287B97E88CF4D0E7308 /* HardeningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43E22A09D819EC196BC19410 /* HardeningTests.swift */; };
 		B9BB427F4B25FF58AF2F12BE /* HistoryBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4833BF2BAC908370F76F3D12 /* HistoryBackup.swift */; };
 		BA12F57C67F65F38EF3E63B9 /* ProviderAndFallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FFC732A23395849E307C94E /* ProviderAndFallbackTests.swift */; };
 		C3494525D1305C4F2BF31FE9 /* HistoryPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B36FB16856DC48803542CAE5 /* HistoryPersistenceTests.swift */; };
@@ -96,6 +98,7 @@
 		41DBB8C43A660F12A6C09B8C /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		43285A0918E2B6249471B9C3 /* claudeglance-statusline.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "claudeglance-statusline.sh"; sourceTree = "<group>"; };
 		4398E2F05CF55A6F687BA545 /* ContextWindowService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextWindowService.swift; sourceTree = "<group>"; };
+		43E22A09D819EC196BC19410 /* HardeningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardeningTests.swift; sourceTree = "<group>"; };
 		4833BF2BAC908370F76F3D12 /* HistoryBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryBackup.swift; sourceTree = "<group>"; };
 		49ACE0A9954AE2900B722F7A /* ClaudePaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudePaths.swift; sourceTree = "<group>"; };
 		4CE07708A62734AC31E712C7 /* UpdatePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatePolicy.swift; sourceTree = "<group>"; };
@@ -133,6 +136,7 @@
 		CD69DF6900409BF9A03F064A /* WrappedCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WrappedCard.swift; sourceTree = "<group>"; };
 		D200048597B4157291EE1A2F /* UsageData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageData.swift; sourceTree = "<group>"; };
 		D3FF9EBD17B7B96B3A223C27 /* WrappedCardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WrappedCardTests.swift; sourceTree = "<group>"; };
+		E774FBF2A53CAB3369CCFE04 /* WindowPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowPlacement.swift; sourceTree = "<group>"; };
 		F4F0004C2C97093175FCCF74 /* PlanFitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanFitTests.swift; sourceTree = "<group>"; };
 		F780EF52D0E533DE7C7EB1CB /* CopyUsageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyUsageTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -210,6 +214,7 @@
 				D200048597B4157291EE1A2F /* UsageData.swift */,
 				081D32851594AE5230C1FE34 /* UsageProvider.swift */,
 				389B96510CE84AF4DA0D39BF /* UsageService.swift */,
+				E774FBF2A53CAB3369CCFE04 /* WindowPlacement.swift */,
 				CD69DF6900409BF9A03F064A /* WrappedCard.swift */,
 			);
 			path = Sources;
@@ -240,6 +245,7 @@
 			children = (
 				F780EF52D0E533DE7C7EB1CB /* CopyUsageTests.swift */,
 				A4301B756D0A2E4C5FF0CADB /* FallbackDepthTests.swift */,
+				43E22A09D819EC196BC19410 /* HardeningTests.swift */,
 				B36FB16856DC48803542CAE5 /* HistoryPersistenceTests.swift */,
 				AE4C0ECB64849E5E6817C2E2 /* MultiAccountClaudeTests.swift */,
 				A36FA88E079EA2A96CE3E701 /* OAuthLoginTests.swift */,
@@ -358,6 +364,7 @@
 			files = (
 				649FAE11AF39EEF562F8092E /* CopyUsageTests.swift in Sources */,
 				683780BE3D85C268FE0E9950 /* FallbackDepthTests.swift in Sources */,
+				B179E287B97E88CF4D0E7308 /* HardeningTests.swift in Sources */,
 				C3494525D1305C4F2BF31FE9 /* HistoryPersistenceTests.swift in Sources */,
 				71B8C5119E6B8E86D43477B2 /* MultiAccountClaudeTests.swift in Sources */,
 				DC313BEF77D3899745D72858 /* OAuthLoginTests.swift in Sources */,
@@ -412,6 +419,7 @@
 				382F373955DE9A5AC38ACC84 /* UsageData.swift in Sources */,
 				5D65C30F0594E2F6A5510FFA /* UsageProvider.swift in Sources */,
 				D5C6822375FC7952CB358FC6 /* UsageService.swift in Sources */,
+				247EBCD88392C2D8294642B2 /* WindowPlacement.swift in Sources */,
 				6E7959CD2F34813603847D4E /* WrappedCard.swift in Sources */,
 				89FFB0D3ED0AF618E8A94836 /* main.swift in Sources */,
 			);
@@ -487,7 +495,7 @@
 				GIT_BRANCH = "";
 				GIT_COMMIT = "";
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.12.0;
+				MARKETING_VERSION = 1.13.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -615,7 +623,7 @@
 				GIT_BRANCH = "";
 				GIT_COMMIT = "";
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.12.0;
+				MARKETING_VERSION = 1.13.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = NO;
