@@ -386,7 +386,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         if loaded {
-            if let fiveHour = snapshot.fiveHour {
+            if let fiveHour = snapshot.fiveHour,
+               fiveHour.utilization > 0 || snapshot.sevenDay == nil {
                 menu.addItem(readonlyItem(usageLabel("5hr", fiveHour.utilization),
                                           symbol: usageSymbolName(for: fiveHour.utilization),
                                           symbolColor: .secondaryLabelColor))
@@ -1386,9 +1387,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showRemaining: settings.showRemaining
         )
         segments.append(primaryText)
-        if settings.showFiveHourReset, let resetAt = snapshot.fiveHour?.resetAt {
-            segments.append(formatTimeRemainingCompact(until: resetAt))
-        }
         if settings.showSevenDayReset, let resetAt = snapshot.sevenDay?.resetAt {
             segments.append(formatTimeRemainingCompact(until: resetAt))
         }

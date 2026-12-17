@@ -454,44 +454,58 @@ final class ProviderSettingsAndClipboardTests: XCTestCase {
         XCTAssertEqual(text, "Gemini usage: 5h 13% (resets 3:00 PM) · 7d 12% (resets Thu 12:00 PM) · 3P models 8%")
     }
 
-    func testInlineFallbackMenuBarTextFormatsFiveHourSlashWeekly() {
-        let now = Date()
+    func testInlineFallbackMenuBarTextFormatsFiveHourSlashWeeklyAndReset() {
+        let now = Date(timeIntervalSince1970: 1_794_312_000)
+        let resetIn3h12m = now.addingTimeInterval(3 * 3600 + 12 * 60)
+
+        // Active 5h (> 0%) with reset + weekly -> "57%/21% · 3h12m".
         let both = ProviderSnapshot(
             provider: .gemini,
-            fiveHour: ProviderWindow(utilization: 28, resetAt: nil, resetIn: nil),
-            sevenDay: ProviderWindow(utilization: 14, resetAt: nil, resetIn: nil),
+            fiveHour: ProviderWindow(utilization: 57, resetAt: resetIn3h12m, resetIn: "3h 12m"),
+            sevenDay: ProviderWindow(utilization: 21, resetAt: nil, resetIn: nil),
             secondaryBucket: nil,
             lastUpdated: now
         )
-        // Both 5h and weekly windows present -> "5h%/7d%".
         XCTAssertEqual(
-            inlineFallbackValueText(snapshot: both, hasLoaded: true, hasError: false, showRemaining: false),
-            "28%/14%"
+            inlineFallbackValueText(snapshot: both, hasLoaded: true, hasError: false, showRemaining: false, now: now),
+            "57%/21% · 3h12m"
         )
-        // Remaining mode flips both windows to headroom.
+        // Remaining mode flips both windows to headroom while keeping the 5h reset countdown.
         XCTAssertEqual(
-            inlineFallbackValueText(snapshot: both, hasLoaded: true, hasError: false, showRemaining: true),
-            "72%/86%"
+            inlineFallbackValueText(snapshot: both, hasLoaded: true, hasError: false, showRemaining: true, now: now),
+            "43%/79% · 3h12m"
         )
-        // Weekly-only plan omits the slash cleanly.
+        // 5h == 0% hides 5h and its reset countdown, showing only weekly ("21%").
+        let zeroFiveHour = ProviderSnapshot(
+            provider: .gemini,
+            fiveHour: ProviderWindow(utilization: 0, resetAt: resetIn3h12m, resetIn: "3h 12m"),
+            sevenDay: ProviderWindow(utilization: 21, resetAt: nil, resetIn: nil),
+            secondaryBucket: nil,
+            lastUpdated: now
+        )
+        XCTAssertEqual(
+            inlineFallbackValueText(snapshot: zeroFiveHour, hasLoaded: true, hasError: false, showRemaining: false, now: now),
+            "21%"
+        )
+        // Weekly-only plan (5h nil, e.g. future Ultra tier) omits the slash cleanly.
         let weeklyOnly = ProviderSnapshot(
             provider: .gemini,
             fiveHour: nil,
-            sevenDay: ProviderWindow(utilization: 14, resetAt: nil, resetIn: nil),
+            sevenDay: ProviderWindow(utilization: 21, resetAt: nil, resetIn: nil),
             secondaryBucket: nil,
             lastUpdated: now
         )
         XCTAssertEqual(
-            inlineFallbackValueText(snapshot: weeklyOnly, hasLoaded: true, hasError: false, showRemaining: false),
-            "14%"
+            inlineFallbackValueText(snapshot: weeklyOnly, hasLoaded: true, hasError: false, showRemaining: false, now: now),
+            "21%"
         )
         // Loading and error states stay explicit instead of showing 0%.
         XCTAssertEqual(
-            inlineFallbackValueText(snapshot: .placeholder(for: .gemini), hasLoaded: false, hasError: false, showRemaining: false),
+            inlineFallbackValueText(snapshot: .placeholder(for: .gemini), hasLoaded: false, hasError: false, showRemaining: false, now: now),
             "–%"
         )
         XCTAssertEqual(
-            inlineFallbackValueText(snapshot: .placeholder(for: .gemini), hasLoaded: false, hasError: true, showRemaining: false),
+            inlineFallbackValueText(snapshot: .placeholder(for: .gemini), hasLoaded: false, hasError: true, showRemaining: false, now: now),
             "!"
         )
     }

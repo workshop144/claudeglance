@@ -238,15 +238,18 @@ func clampedFallbackThreshold(_ threshold: Int) -> Int {
     min(100, max(80, threshold))
 }
 
-/// Formats the compact menu-bar fallback readout shown alongside Claude
-/// ("28%/14%" when both 5h and weekly windows exist, "14%" for weekly-only,
-/// "–%" while loading, or "!" on error). Always includes Gemini's 5h window
-/// when reported even if Claude's 5h toggle is off (e.g. Claude Ultra).
+/// Formats the compact menu-bar fallback readout shown alongside Claude or in
+/// Gemini view:
+/// - Active 5h (> 0%) + weekly: "57%/21% · 3h12m" (omitting the reset suffix if
+///   no future reset timestamp is reported)
+/// - 5h absent or 0% (e.g. weekly-only / future Ultra tier): "21%"
+/// - Loading / error: "–%" or "!"
 func inlineFallbackValueText(
     snapshot: ProviderSnapshot,
     hasLoaded: Bool,
     hasError: Bool,
-    showRemaining: Bool
+    showRemaining: Bool,
+    now: Date = Date()
 ) -> String {
     guard hasLoaded else {
         return hasError ? "!" : "–%"
@@ -254,16 +257,24 @@ func inlineFallbackValueText(
     func fmt(_ util: Int) -> String {
         "\(displayedUsagePercent(utilization: util, showRemaining: showRemaining))%"
     }
-    switch (snapshot.fiveHour?.utilization, snapshot.sevenDay?.utilization) {
-    case let (five?, week?):
-        return "\(fmt(five))/\(fmt(week))"
-    case let (five?, nil):
-        return fmt(five)
-    case let (nil, week?):
-        return fmt(week)
-    case (nil, nil):
-        return "–%"
+
+    let activeFiveHour = snapshot.fiveHour.flatMap { $0.utilization > 0 ? $0 : nil }
+    let sevenDay = snapshot.sevenDay
+
+    if let five = activeFiveHour {
+        let base = sevenDay.map { "\(fmt(five.utilization))/\(fmt($0.utilization))" } ?? fmt(five.utilization)
+        if let resetAt = five.resetAt, resetAt > now {
+            return "\(base) · \(formatTimeRemainingCompact(until: resetAt, from: now))"
+        }
+        return base
     }
+    if let week = sevenDay {
+        return fmt(week.utilization)
+    }
+    if let five = snapshot.fiveHour {
+        return fmt(five.utilization)
+    }
+    return "–%"
 }
 
 /// Hide Claude's menu-bar health dot when Claude is already capped at 100%
