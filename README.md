@@ -105,10 +105,33 @@ To remove history deliberately, `brew uninstall --zap claudeglance` clears both
 locations; a plain uninstall leaves them, which is what makes a reinstall pick up
 where you left off.
 
+## Fallback providers (Gemini & Codex)
+
+ClaudeGlance stays Claude-primary and quiet by default, with optional **Secondary**
+and **Third** fallback slots for when Claude hits its 5-hour or weekly limit:
+
+- **Supported fallbacks:** **Gemini (Antigravity)** via `agy usage --json` and
+  **Codex (OpenAI)** via `codex app-server --stdio` (`account/rateLimits/read`).
+  Both use the official local CLIs directly — no web-cookie scraping and no
+  extra sign-in flows inside ClaudeGlance.
+- **Zero clutter when unused:** Fallback providers stay off and unpolled unless
+  you toggle **Show fallback now** in Settings or Claude nears its cap.
+- **Auto-prepare & stand-down:** When **Auto-enable** is on (default 99%,
+  configurable 80–100%) and your selected CLI is installed, hitting the cap on
+  Claude's 5-hour or weekly window automatically brings your Secondary fallback
+  online (and cascades to Third if configured and Secondary also hits its limit).
+  At 100% Claude usage, the menu bar collapses Claude's cap into a muted
+  `Ø →Gemini 57%/21% · 3h12m` (showing the 5h window and countdown only when 5h
+  usage is above 0%) and hides Claude's health dot while capped. Once Claude
+  resets, auto-activated fallbacks stand down and return to Claude automatically.
+- **One-click switching:** When a fallback is active, a compact pill switcher at
+  the top of the menu swaps between Claude, Secondary, and Third in place.
+
 ## Copy usage
 
-**Copy usage** in the menu puts one line on the clipboard, ready to paste into a
-chat or an issue: `Claude usage: 5h 35% (resets 2:40 PM) · 7d 71% (resets Thu 9:00 AM)`.
+**Copy usage** in the menu puts one line on the clipboard for whichever provider
+you are viewing, ready to paste into a chat or an issue:
+`Claude usage: 5h 35% (resets 2:40 PM) · 7d 71% (resets Thu 9:00 AM)`.
 It always shows usage (not the remaining toggle), and reset times are clock times so
 the line stays right after it's pasted.
 
@@ -242,6 +265,10 @@ show just a countdown, just percentages, or any mix.
 | Setting | Default | Description |
 |---------|---------|-------------|
 | Launch at login | Off | Start the app automatically when you log in |
+| Secondary fallback | Gemini | Optional fallback provider (`None`, `Gemini`, or `Codex`) when Claude nears its limit |
+| Third fallback | None | Optional third fallback if Secondary also hits its limit |
+| Show fallback now | Off | Manually show configured fallback(s) in the menu bar immediately |
+| Auto-enable at 99% | On | Automatically prepare fallback(s) at 80–100% usage and stand down on reset |
 | Automatically check for updates | On | Check daily and offer new versions; "Check now" checks immediately (not shown for Nix or dev builds) |
 | Show menu-bar icon | On | Show the icon/gauge; off = a text-only menu bar |
 | Show remaining, not used | Off | Display headroom (`84% left`) instead of utilization (`16%`) |
@@ -335,6 +362,7 @@ This fork diverges from [adntgv/claude-usage-systray](https://github.com/adntgv/
 ## Disclaimer
 
 ClaudeGlance is an independent, community-built project. It is not affiliated
-with, endorsed by, or sponsored by Anthropic. "Claude" is a trademark of
-Anthropic; it is used here only to describe what the app reads. The app relies
-on an undocumented endpoint that may change or break at any time.
+with, endorsed by, or sponsored by Anthropic, Google, or OpenAI. "Claude",
+"Gemini", and "Codex" are trademarks of their respective owners and are used
+here only to describe what the app reads. The Claude usage endpoint is
+undocumented and may change or break at any time.

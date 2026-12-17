@@ -91,3 +91,13 @@ into from Settings; the Homebrew job already rejects non-plain versions. That ne
 appcast to carry the newest stable and newest beta items, because `releases/latest` skips
 pre-releases (D-011). Not built until there is demand. A long-lived branch is not a
 distribution channel and caused merge conflicts before (LESSONS.md, 2026-06-12).
+
+## D-014: Optional Secondary and Third fallback providers via official local CLIs (2026-12-16, v1.10.0)
+Partly supersedes D-001 (Claude-only scope). ClaudeGlance stays Claude-primary and
+glance-first (no 30-provider dashboard, no third-party OAuth tokens held by the app, no
+cookie scraping), while adding optional Secondary and Third fallback slots for Claude-primary
+developers who hit a 5-hour or weekly cap and temporarily spill over into Gemini (via
+Antigravity CLI `agy usage --json`) or Codex (via `codex app-server --stdio`
+`account/rateLimits/read`). Fallback providers stay unpolled when inactive, auto-prepare at
+99% (configurable) only when the configured CLI is installed, degrade cleanly to quota-only
+glances, and stand down automatically when the upstream window resets.

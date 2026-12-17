@@ -10,6 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var wrappedWindow: NSWindow?
     private let dashboardModel = DashboardModel()
     private let usageService = UsageService.shared
+    private let geminiService = GeminiUsageService.shared
+    private let codexService = CodexUsageService.shared
+    private let providerManager = ProviderManager.shared
     private let statusService = StatusService.shared
     private let metricsService = MetricsService.shared
     private let contextService = ContextWindowService.shared
@@ -54,13 +57,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Observe usage changes to keep the menu bar numbers up to date
         usageService.$currentUsage
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.updateStatusItemAppearance()
-                self?.checkForNotifications()
-                self?.checkForResets()
+            .sink { [weak self] usage in
+                guard let self else { return }
+                let event = self.providerManager.evaluateClaudeUsage(
+                    fiveHour: usage.fiveHourUtilization,
+                    sevenDay: usage.sevenDayUtilization,
+                    hasLoaded: self.usageService.hasLoaded
+                )
+                let fallbackStoodDown = event?.transition == .autoDeactivated
+                self.handleFallbackTransition(event)
+                self.updateStatusItemAppearance()
+                self.checkForNotifications()
+                self.checkForResets(fallbackStoodDown: fallbackStoodDown)
                 // Keep the statusline sidecar [#27] in step with the menu numbers.
                 StatusLineExporter.shared.export()
             }
+            .store(in: &cancellables)
+
+        // Observe fallback provider updates (Gemini & Codex) and active-provider
+        // switches so the menu bar reacts immediately and cascades Secondary -> Third.
+        geminiService.$currentSnapshot
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let event = self.providerManager.evaluateSecondaryUsage(.gemini)
+                self.handleFallbackTransition(event)
+                self.updateStatusItemAppearance()
+            }
+            .store(in: &cancellables)
+
+        geminiService.$error
+            .combineLatest(geminiService.$hasLoaded)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateStatusItemAppearance() }
+            .store(in: &cancellables)
+
+        codexService.$currentSnapshot
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let event = self.providerManager.evaluateSecondaryUsage(.codex)
+                self.handleFallbackTransition(event)
+                self.updateStatusItemAppearance()
+            }
+            .store(in: &cancellables)
+
+        codexService.$error
+            .combineLatest(codexService.$hasLoaded)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateStatusItemAppearance() }
+            .store(in: &cancellables)
+
+        providerManager.$activeProvider
+            .combineLatest(providerManager.$secondaryAutoActivated, providerManager.$tertiaryAutoActivated)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateStatusItemAppearance() }
             .store(in: &cancellables)
 
         // An error or the first real snapshot changes what the menu bar shows
@@ -111,6 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         usageService.stopPolling()
+        geminiService.stopPolling()
+        codexService.stopPolling()
         statusService.stopPolling()
         metricsService.stopPolling()
         contextService.stopPolling()
@@ -140,6 +193,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
+        if providerManager.isFallbackActive {
+            menu.addItem(providerSwitcherItem(in: menu))
+            menu.addItem(.separator())
+        }
+
+        switch providerManager.activeProvider {
+        case .claude:
+            populateClaudeMenu(menu)
+        case .gemini, .codex:
+            populateFallbackMenu(menu, provider: providerManager.activeProvider)
+        }
+    }
+
+    private func populateClaudeMenu(_ menu: NSMenu) {
         let snapshot = usageService.currentUsage
 
         // When there's no Claude session, the one-tap sign-in leads the menu — the
@@ -324,11 +391,298 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(versionItem())
     }
 
-    /// A read-only row with a tinted leading symbol — used for the usage fetch error.
-    private func readonlyItem(_ text: String, symbol: String) -> NSMenuItem {
+    private func populateFallbackMenu(_ menu: NSMenu, provider: ProviderID) {
+        let snapshot = providerManager.snapshot(for: provider)
+        let loaded = providerManager.hasLoaded(provider)
+        let providerError = providerManager.error(for: provider)
+        let loading = providerManager.isLoading(provider)
+
+        var header = provider.fullDisplayName
+        if let plan = snapshot.planLabel {
+            header = "\(provider.displayName) (\(plan))"
+        }
+        if providerManager.isAutoActivated(provider) {
+            header += " · auto"
+        }
+        menu.addItem(readonlyItem(header, symbol: provider.menuSymbolName, symbolColor: .secondaryLabelColor))
+        menu.addItem(.separator())
+
+        if let error = providerError {
+            menu.addItem(readonlyItem(error, symbol: "exclamationmark.triangle"))
+        }
+
+        if !loaded && providerError == nil {
+            menu.addItem(secondaryItem(loading ? "Loading \(provider.displayName) usage…" : "\(provider.displayName) usage not loaded yet"))
+        }
+
+        if loaded {
+            if let fiveHour = snapshot.fiveHour,
+               fiveHour.utilization > 0 || snapshot.sevenDay == nil {
+                menu.addItem(readonlyItem(usageLabel("5hr", fiveHour.utilization),
+                                          symbol: usageSymbolName(for: fiveHour.utilization),
+                                          symbolColor: .secondaryLabelColor))
+                if let resetAt = fiveHour.resetAt {
+                    menu.addItem(secondaryItem("Resets in: \(formatTimeRemaining(until: resetAt))"))
+                } else if let resetIn = fiveHour.resetIn {
+                    menu.addItem(secondaryItem("Resets in: \(resetIn)"))
+                }
+                if let burn = providerManager.fiveHourBurn(for: provider), let secs = burn.secondsToLimit {
+                    let now = Date()
+                    if burn.hitsLimitBeforeReset(resetAt: fiveHour.resetAt, now: now) {
+                        menu.addItem(secondaryItem("On pace for 100% by \(formatClockTime(now.addingTimeInterval(secs)))"))
+                    } else if burn.percentPerHour >= 1 {
+                        menu.addItem(secondaryItem("Using ~\(Int(burn.percentPerHour.rounded()))%/hr"))
+                    }
+                }
+            }
+
+            if let sevenDay = snapshot.sevenDay {
+                let longLabel = sevenDay.label ?? "Week"
+                menu.addItem(readonlyItem(usageLabel(longLabel, sevenDay.utilization),
+                                          symbol: "calendar",
+                                          symbolColor: .secondaryLabelColor))
+                if let resetAt = sevenDay.resetAt {
+                    menu.addItem(secondaryItem("Resets in: \(formatTimeRemaining(until: resetAt))"))
+                } else if let resetIn = sevenDay.resetIn {
+                    menu.addItem(secondaryItem("Resets in: \(resetIn)"))
+                }
+            }
+
+            if let secondary = snapshot.secondaryBucket {
+                menu.addItem(readonlyItem(usageLabel(secondary.label, secondary.utilization),
+                                          symbol: "cpu",
+                                          symbolColor: .secondaryLabelColor))
+            }
+        }
+
+        if loaded, isStale(lastUpdated: snapshot.lastUpdated) {
+            menu.addItem(secondaryItem("Updated \(minutesAgo(snapshot.lastUpdated))m ago"))
+        }
+
+        // Quiet one-line primary summary so you always know when Claude resets,
+        // clickable to switch right back.
+        menu.addItem(.separator())
+        menu.addItem(primarySummaryItem(in: menu))
+
+        menu.addItem(.separator())
+
+        if loaded {
+            menu.addItem(actionItem(title: "Copy usage", symbol: "doc.on.doc",
+                                    action: #selector(copyUsage)))
+        }
+        menu.addItem(actionItem(title: "Refresh", symbol: "arrow.clockwise",
+                                action: #selector(refreshUsage)))
+        let settingsItem = actionItem(title: "Settings", symbol: "gear",
+                                      action: #selector(openSettings))
+        settingsItem.keyEquivalent = ","
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+
+        let quit = actionItem(title: "Quit", symbol: "power", action: #selector(quitApp))
+        quit.keyEquivalent = "q"
+        menu.addItem(quit)
+
+        menu.addItem(.separator())
+        menu.addItem(versionItem())
+    }
+
+    /// Quiet primary-status line at the bottom of a fallback view; clicking it
+    /// jumps straight back to Claude.
+    private func primarySummaryItem(in menu: NSMenu) -> NSMenuItem {
+        let text: String
+        if !OAuthLoginService.shared.isSignedIn {
+            text = "Claude (primary): signed out"
+        } else if usageService.hasLoaded {
+            let c = usageService.currentUsage
+            let remaining = settingsManager.settings.showRemaining
+            let pct = displayedUsagePercent(utilization: c.sevenDayUtilization, showRemaining: remaining)
+            let pctLabel = remaining ? "\(pct)% left" : "\(pct)%"
+            let resetDate = c.sevenDayUtilization >= c.fiveHourUtilization ? c.sevenDayResetAt : c.fiveHourResetAt
+            if let resetDate, resetDate > Date() {
+                text = "Claude (primary): \(pctLabel) · resets in \(formatTimeRemaining(until: resetDate))"
+            } else {
+                text = "Claude (primary): \(pctLabel)"
+            }
+        } else {
+            text = "Claude (primary): loading…"
+        }
+
+        let item = NSMenuItem()
+        item.isEnabled = true
+        let container = ClickableMenuRowView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.restColor = .secondaryLabelColor
+        container.hoverColor = .labelColor
+        container.onClick = { [weak self, weak menu] in
+            guard let self else { return }
+            self.providerManager.setActiveProvider(.claude)
+            self.updateStatusItemAppearance()
+            if let menu {
+                DispatchQueue.main.async { self.menuNeedsUpdate(menu) }
+            }
+        }
+
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 11)
+        label.textColor = .secondaryLabelColor
+        label.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(label)
+        container.hoverLabel = label
+
+        NSLayoutConstraint.activate([
+            container.heightAnchor.constraint(equalToConstant: 22),
+            label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 14),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -14),
+            label.centerYAnchor.constraint(equalTo: container.centerYAnchor)
+        ])
+
+        item.view = container
+        return item
+    }
+
+    // MARK: - Provider switcher pill (shown only when fallback is active)
+
+    private func pillTitle(for provider: ProviderID) -> String {
+        let remaining = settingsManager.settings.showRemaining
+        switch provider {
+        case .claude:
+            guard usageService.hasLoaded else { return "Claude" }
+            let pct = displayedUsagePercent(utilization: usageService.currentUsage.sevenDayUtilization,
+                                            showRemaining: remaining)
+            return "Claude · \(pct)%"
+        case .gemini, .codex:
+            guard providerManager.hasLoaded(provider),
+                  let util = providerManager.snapshot(for: provider).pillUtilization else {
+                return provider.displayName
+            }
+            let pct = displayedUsagePercent(utilization: util, showRemaining: remaining)
+            return "\(provider.displayName) · \(pct)%"
+        }
+    }
+
+    private func providerSwitcherItem(in menu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem()
+        item.isEnabled = true
+        let providers = [.claude] + providerManager.activeFallbacks
+        let entries = providers.map { ($0, pillTitle(for: $0)) }
+        let active = providerManager.activeProvider
+        let view = ProviderSwitcherRowView(entries: entries, active: active) { [weak self, weak menu] chosen in
+            guard let self, chosen != self.providerManager.activeProvider else { return }
+            self.providerManager.setActiveProvider(chosen)
+            self.updateStatusItemAppearance()
+            if let menu {
+                DispatchQueue.main.async { self.menuNeedsUpdate(menu) }
+            }
+        }
+        item.view = view
+        return item
+    }
+
+    private final class ProviderPillView: NSView {
+        var onClick: (() -> Void)?
+        private let isActive: Bool
+        private var isHovering = false
+        private let label: NSTextField
+        private var tracking: NSTrackingArea?
+
+        init(title: String, isActive: Bool) {
+            self.isActive = isActive
+            self.label = NSTextField(labelWithString: title)
+            super.init(frame: .zero)
+            translatesAutoresizingMaskIntoConstraints = false
+            wantsLayer = true
+            layer?.cornerRadius = 6
+
+            label.font = .monospacedDigitSystemFont(ofSize: 11, weight: isActive ? .semibold : .regular)
+            label.textColor = isActive ? .labelColor : .secondaryLabelColor
+            label.alignment = .center
+            label.lineBreakMode = .byTruncatingTail
+            label.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(label)
+
+            NSLayoutConstraint.activate([
+                heightAnchor.constraint(equalToConstant: 24),
+                label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+                label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+                label.centerYAnchor.constraint(equalTo: centerYAnchor)
+            ])
+            updateBackground()
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        private func updateBackground() {
+            if isActive {
+                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.11).cgColor
+                label.textColor = .labelColor
+            } else if isHovering {
+                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+                label.textColor = .labelColor
+            } else {
+                layer?.backgroundColor = NSColor.clear.cgColor
+                label.textColor = .secondaryLabelColor
+            }
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            updateBackground()
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            bounds.contains(convert(point, from: superview)) ? self : nil
+        }
+        override func mouseUp(with event: NSEvent) { onClick?() }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let tracking { removeTrackingArea(tracking) }
+            let t = NSTrackingArea(rect: bounds,
+                                   options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                   owner: self)
+            addTrackingArea(t); tracking = t
+        }
+        override func mouseEntered(with event: NSEvent) { isHovering = true; updateBackground() }
+        override func mouseExited(with event: NSEvent) { isHovering = false; updateBackground() }
+    }
+
+    private final class ProviderSwitcherRowView: NSView {
+        init(entries: [(ProviderID, String)], active: ProviderID,
+             onSelect: @escaping (ProviderID) -> Void) {
+            super.init(frame: .zero)
+            translatesAutoresizingMaskIntoConstraints = false
+
+            let pills: [NSView] = entries.map { (provider, title) in
+                let pill = ProviderPillView(title: title, isActive: active == provider)
+                pill.onClick = { onSelect(provider) }
+                return pill
+            }
+
+            let stack = NSStackView(views: pills)
+            stack.orientation = .horizontal
+            stack.spacing = 6
+            stack.distribution = .fillEqually
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(stack)
+
+            let minWidth: CGFloat = entries.count >= 3 ? 290 : 230
+            NSLayoutConstraint.activate([
+                heightAnchor.constraint(equalToConstant: 32),
+                widthAnchor.constraint(greaterThanOrEqualToConstant: minWidth),
+                stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+                stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+                stack.centerYAnchor.constraint(equalTo: centerYAnchor)
+            ])
+        }
+        required init?(coder: NSCoder) { fatalError() }
+    }
+
+    /// A read-only row with a tinted leading symbol — used for fetch errors and
+    /// non-clickable provider quota rows.
+    private func readonlyItem(_ text: String, symbol: String, symbolColor: NSColor = .systemOrange) -> NSMenuItem {
         let item = NSMenuItem()
         item.isEnabled = false
-        item.view = readonlyRowView(symbol: symbol, text: text, font: .menuFont(ofSize: 0), symbolColor: .systemOrange)
+        item.view = readonlyRowView(symbol: symbol, text: text, font: .menuFont(ofSize: 0), symbolColor: symbolColor)
         return item
     }
 
@@ -593,6 +947,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if settingsManager.settings.isConfigured {
             usageService.startPolling()
         }
+        providerManager.syncWithSettings()
         statusService.startPolling()
         metricsService.startPolling()
         // The context scan only runs while something shows it (opt-in menu rows,
@@ -700,10 +1055,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Copy usage to clipboard [31]: one pasteable line for a chat or issue.
     @objc private func copyUsage() {
-        let s = usageService.currentUsage
-        let text = usageClipboardText(fiveHour: s.fiveHourUtilization, sevenDay: s.sevenDayUtilization,
+        let text: String
+        switch providerManager.activeProvider {
+        case .claude:
+            let s = usageService.currentUsage
+            text = usageClipboardText(fiveHour: s.fiveHourUtilization, sevenDay: s.sevenDayUtilization,
                                       sonnet: s.sevenDaySonnetUtilization,
                                       fiveHourResetAt: s.fiveHourResetAt, sevenDayResetAt: s.sevenDayResetAt)
+        case .gemini, .codex:
+            text = providerUsageClipboardText(providerManager.snapshot(for: providerManager.activeProvider))
+        }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
     }
@@ -711,7 +1072,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func refreshUsage() {
         // Manual refresh is throttled in the service so rapid taps can't trip the
         // usage endpoint's rate limit; a too-soon tap is simply ignored.
-        usageService.fetchUsage(manual: true)
+        providerManager.refresh(providerManager.activeProvider, manual: true)
     }
 
     @objc private func openStatusPage() {
@@ -829,6 +1190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func settingsDidChange() {
+        providerManager.syncWithSettings()
         updateStatusItemAppearance()
         // Turning on a context option shows data now, not at the next tick: the
         // scan was paused while nothing showed it, so whatever it holds is stale.
@@ -837,10 +1199,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         contextWasNeeded = contextNeeded
     }
 
+    private func handleFallbackTransition(_ event: (upstream: ProviderID, provider: ProviderID, transition: FallbackTransition)?) {
+        guard let event else { return }
+        switch event.transition {
+        case .autoActivated(let window, let util):
+            if settingsManager.settings.notificationsEnabled {
+                let note = fallbackActivatedNotification(
+                    upstream: event.upstream,
+                    fallback: event.provider,
+                    window: window,
+                    utilization: util
+                )
+                sendNotification(title: note.title, body: note.body, isCritical: note.isCritical)
+            }
+        case .autoDeactivated, .none:
+            break
+        }
+    }
+
     private func updateStatusItemAppearance() {
         guard let button = statusItem.button else { return }
 
         let settings = settingsManager.settings
+
+        if providerManager.activeProvider != .claude {
+            renderFallbackStatusItem(providerManager.activeProvider, on: button, settings: settings)
+            return
+        }
 
         // No live session: the last numbers would just sit there looking stalled,
         // so the item asks for a sign-in instead (see renderAuthPrompt).
@@ -892,12 +1277,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Usage segments render in the neutral label color; the optional health
         // dot is the one colored element (its color carries the information).
         let title = NSMutableAttributedString()
-        if !segments.isEmpty {
+        let inlineFallback = providerManager.inlineMenuBarFallback
+        let collapsedClaude = shouldCollapseCappedClaudeInMenuBar(
+            claudeFiveHour: snapshot.fiveHourUtilization,
+            claudeSevenDay: snapshot.sevenDayUtilization,
+            claudeLoaded: loaded,
+            fallbackActive: inlineFallback != nil
+        )
+        if collapsedClaude, let fb = inlineFallback {
+            let valueText = inlineFallbackValueText(
+                snapshot: providerManager.snapshot(for: fb),
+                hasLoaded: providerManager.hasLoaded(fb),
+                hasError: providerManager.error(for: fb) != nil,
+                showRemaining: settings.showRemaining
+            )
             title.append(NSAttributedString(
-                string: segments.joined(separator: " · "),
+                string: "\u{00D8} \u{2192}\(fb.displayName) ",
+                attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
+            title.append(NSAttributedString(
+                string: valueText,
                 attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+            if button.toolTip == nil, let fbErr = providerManager.error(for: fb) {
+                button.toolTip = fbErr
+            }
+        } else {
+            if !segments.isEmpty {
+                title.append(NSAttributedString(
+                    string: segments.joined(separator: " · "),
+                    attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+            }
+            // When a fallback is active (auto-prepared at 99% or manually
+            // enabled), surface its live readout right alongside Claude.
+            if let fb = inlineFallback {
+                let valueText = inlineFallbackValueText(
+                    snapshot: providerManager.snapshot(for: fb),
+                    hasLoaded: providerManager.hasLoaded(fb),
+                    hasError: providerManager.error(for: fb) != nil,
+                    showRemaining: settings.showRemaining
+                )
+                let sep = title.length > 0 ? " \u{2192}" : ""
+                title.append(NSAttributedString(
+                    string: "\(sep)\(fb.displayName) ",
+                    attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
+                title.append(NSAttributedString(
+                    string: valueText,
+                    attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+                if button.toolTip == nil, let fbErr = providerManager.error(for: fb) {
+                    button.toolTip = fbErr
+                }
+            }
         }
-        if settings.showHealth {
+        if shouldShowClaudeHealthDot(
+            showHealth: settings.showHealth,
+            claudeFiveHour: snapshot.fiveHourUtilization,
+            claudeSevenDay: snapshot.sevenDayUtilization,
+            claudeLoaded: loaded
+        ) {
             let prefix = title.length > 0 ? " " : ""
             title.append(NSAttributedString(
                 string: "\(prefix)\u{25CF}",
@@ -957,6 +1392,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.attributedTitle = NSAttributedString(string: "")
             button.image = NSImage(systemSymbolName: "chart.pie.fill", accessibilityDescription: "ClaudeGlance")?
                 .withSymbolConfiguration(config)
+            return
+        }
+
+        button.image = nil
+        button.attributedTitle = title
+    }
+
+    /// Menu-bar rendering when viewing a fallback provider (Gemini or Codex).
+    /// Mirrors Claude's compact glance with a quiet provider badge so you always
+    /// know which subscription you're looking at.
+    private func renderFallbackStatusItem(_ provider: ProviderID, on button: NSStatusBarButton, settings: AppSettings) {
+        stopSignInSpinner()
+        let snapshot = providerManager.snapshot(for: provider)
+        let loaded = providerManager.hasLoaded(provider)
+        let providerError = providerManager.error(for: provider)
+        button.appearsDisabled = !loaded || isStale(lastUpdated: snapshot.lastUpdated)
+        button.toolTip = providerError ?? "\(provider.fullDisplayName) quota"
+
+        var segments: [String] = []
+        let primaryText = inlineFallbackValueText(
+            snapshot: snapshot,
+            hasLoaded: loaded,
+            hasError: providerError != nil,
+            showRemaining: settings.showRemaining
+        )
+        segments.append(primaryText)
+        if settings.showSevenDayReset, let resetAt = snapshot.sevenDay?.resetAt {
+            segments.append(formatTimeRemainingCompact(until: resetAt))
+        }
+
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        let title = NSMutableAttributedString()
+        if let badge = provider.menuBarBadge {
+            title.append(NSAttributedString(
+                string: segments.isEmpty ? badge : "\(badge) ",
+                attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
+        }
+        if !segments.isEmpty {
+            title.append(NSAttributedString(
+                string: segments.joined(separator: " · "),
+                attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+        }
+
+        let pace = snapshot.fiveHour?.resetAt.map {
+            elapsedFraction(resetAt: $0, windowLength: 5 * 60 * 60)
+        }
+        let showRing = settings.showRingIcon && settings.showMenuBarIcon
+        if showRing && !loaded {
+            let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+            let symbol = providerError != nil ? "exclamationmark.triangle" : provider.menuSymbolName
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: providerError ?? provider.displayName)?
+                .withSymbolConfiguration(config)
+            button.imagePosition = title.length > 0 ? .imageLeading : .imageOnly
+            button.attributedTitle = title
+            return
+        }
+        if showRing {
+            let ringImage = menuBarRingImage(
+                fiveHourPercent: snapshot.fiveHour?.utilization ?? 0,
+                sevenDayPercent: snapshot.sevenDay?.utilization ?? 0,
+                fiveHourPaceFraction: pace
+            )
+            button.image = ringImage
+            button.imagePosition = title.length > 0 ? .imageLeading : .imageOnly
+            button.attributedTitle = title
+            return
+        }
+
+        if !settings.showMenuBarIcon {
+            button.image = nil
+            button.attributedTitle = title
             return
         }
 
@@ -1105,7 +1611,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Fire a one-shot "reset" notification when a 5h/7d window rolls over after
     /// we were near its limit. Rollover detection lives in `ResetTracker`; every
     /// snapshot is fed to it so each boundary pings at most once.
-    private func checkForResets() {
+    private func checkForResets(fallbackStoodDown: Bool = false) {
         // The placeholder isn't a reading; feeding it would look like an idle window.
         guard usageService.hasLoaded else { return }
         let snapshot = usageService.currentUsage
@@ -1116,42 +1622,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if fiveHourResets.observe(resetAt: snapshot.fiveHourResetAt,
                                   utilization: snapshot.fiveHourUtilization,
                                   now: now, threshold: threshold), enabled {
-            sendNotification(title: "5-hour session reset",
-                             body: "Your session limit just reset — full quota available again.",
-                             isCritical: false)
+            let note = claudeResetNotification(window: "5-hour", fallbackStoodDown: fallbackStoodDown)
+            sendNotification(title: note.title, body: note.body, isCritical: note.isCritical)
         }
         if sevenDayResets.observe(resetAt: snapshot.sevenDayResetAt,
                                   utilization: snapshot.sevenDayUtilization,
                                   now: now, threshold: threshold), enabled {
-            sendNotification(title: "Weekly limit reset",
-                             body: "Your weekly limit just reset — full quota available again.",
-                             isCritical: false)
+            let note = claudeResetNotification(window: "weekly", fallbackStoodDown: fallbackStoodDown)
+            sendNotification(title: note.title, body: note.body, isCritical: note.isCritical)
         }
     }
 
     private func checkForNotifications() {
-        guard settingsManager.settings.notificationsEnabled else { return }
+        guard settingsManager.settings.notificationsEnabled, usageService.hasLoaded else { return }
         
         let usage = usageService.currentUsage.sevenDayUtilization
         let warningThreshold = Int(settingsManager.settings.warningThreshold)
         let criticalThreshold = Int(settingsManager.settings.criticalThreshold)
 
-        switch evaluateUsageAlert(usage: usage, warningThreshold: warningThreshold,
-                                  criticalThreshold: criticalThreshold, state: &usageAlertState) {
-        case .critical:
-            sendNotification(
-                title: "Critical: Claude Usage",
-                body: "You've used \(usage)% of your weekly quota. Consider pausing non-essential tasks.",
-                isCritical: true
+        if let alert = evaluateUsageAlert(usage: usage, warningThreshold: warningThreshold,
+                                          criticalThreshold: criticalThreshold, state: &usageAlertState) {
+            let configuredSecondary = providerManager.secondaryProvider.flatMap {
+                providerManager.isCLIAvailable($0) ? $0 : nil
+            }
+            let note = claudeUsageAlertNotification(
+                alert: alert,
+                usage: usage,
+                secondaryFallback: configuredSecondary
             )
-        case .warning:
-            sendNotification(
-                title: "Warning: Claude Usage",
-                body: "You've used \(usage)% of your weekly quota.",
-                isCritical: false
-            )
-        case nil:
-            break
+            sendNotification(title: note.title, body: note.body, isCritical: note.isCritical)
         }
     }
 

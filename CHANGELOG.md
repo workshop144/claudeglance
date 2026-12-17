@@ -4,12 +4,41 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.10.0] — Fallback providers
+
+### Added
+- **Optional Secondary and Third fallback providers (Gemini & Codex).** Pick
+  **None**, **Gemini (Antigravity)**, or **Codex (OpenAI)** for your Secondary
+  and optional Third fallback slots in Settings. Fallback providers stay off
+  and unpolled until you either toggle **Show fallback now** on or Claude hits
+  its limit.
+- **Official local CLI integrations (zero scraping).** Reads Gemini quota from
+  Antigravity's `agy usage --json` subcommand and Codex quota from Codex CLI's
+  `codex app-server --stdio` JSON-RPC protocol (`account/rateLimits/read`),
+  detecting installed CLIs automatically and handling both 5h/weekly Paid tiers
+  and 30-day Free-tier windows cleanly.
+- **Automatic cap preparation and reset stand-down.** When enabled (default)
+  and your configured fallback CLI is installed, Claude hitting 99% (configurable
+  80–100%) on either its 5-hour or weekly window automatically prepares your
+  Secondary fallback in the menu bar — and cascades to Third if Secondary also
+  reaches its limit. Each tier stands down automatically when its upstream
+  window resets.
+- **Menu-bar & menu switching.** At 100% Claude usage, Claude's menu-bar text
+  collapses to a muted `Ø →Gemini 57%/21% · 3h12m` (or `Ø →Codex ...`) and
+  hides Claude's health dot while capped. The 5h window and countdown appear
+  only when 5h usage is above 0%, staying clean for weekly/monthly-only tiers.
+  Open the menu for a 2- or 3-pill switcher that swaps provider views in place,
+  plus a clickable `Claude (primary)` status line to watch for Claude's reset.
+- **Provider-aware Copy usage and notifications.** **Copy usage** formats the
+  currently viewed provider, and usage/reset notifications reflect your
+  configured fallback slots cleanly without claiming automatic tool failover.
 
 ### Fixed
 - The status line set up from Settings now works when your home folder name
   has a space or quote in it, and the copied settings.json snippet is always
   valid JSON.
+- `scripts/dev-install.sh` disables Hardened Runtime on local ad-hoc dev builds
+  so the embedded `Sparkle.framework` loads cleanly during local testing.
 
 ### Security
 - If Claude ever refuses a sign-in for a missing permission, ClaudeGlance asks
