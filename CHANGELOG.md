@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.0] — Fallback depth
+
+### Added
+- **Fallback utilization history & Dashboard Usage switcher.** Gemini, Codex,
+  and Custom fallback polls are now persisted in `fallback-history.json`
+  (mirrored alongside your Claude history). The Dashboard's **Usage** tab adds a
+  segmented provider switcher with stat cards and 7d/30d/90d/All line charts,
+  fallback menu rows deep-link straight to the matching provider chart, and a
+  5-hour `Trend:` sparkline appears under active fallback windows.
+- **Antigravity & Codex local activity, streaks, and cost.** Incrementally scans
+  local Antigravity (`~/.gemini/antigravity-cli/brain`) and Codex
+  (`~/.codex/sessions`) transcripts so Today's tokens, coding streak,
+  contribution heatmap, per-model Cost breakdown (`Gemini 4 Neon`,
+  `Gemini 4 Carbon`, `Gemini 4 Hydrogen`, `Codex`), and Wrapped card stay alive
+  while Claude is capped. Controlled by **Settings › Include fallback logs in
+  activity & streak** (on by default).
+- **Custom JSON script fallback provider.** Pick **Custom script** for Secondary
+  or Third fallback in Settings, give it a display name (e.g. `Cursor`), and
+  choose any executable script printing quota JSON (`five_hour` / `seven_day`
+  with `utilization` or `remaining_fraction` and optional `resets_at`). Runs
+  directly via `Process` (no shell, 15s timeout).
+- **Capped-Claude reset tooltip.** Hovering over `Ø →Gemini ...` (or any active
+  fallback while Claude is at 100%) shows Claude's exact reset time and
+  countdown without opening the menu.
+
 ## [1.10.0] — Fallback providers
 
 ### Added

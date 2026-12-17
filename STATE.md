@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-12-17 on `develop` for v1.11.0 (fallback depth and polish): added persisted fallback utilization history (`FallbackHistoryStore`) and Dashboard Usage provider switcher, fallback menu sparklines and deep-links, hover tooltip on capped Claude showing exact reset time, custom executable JSON script fallback (`CustomScriptUsageService`), and optional local Antigravity and Codex transcript scanning (`FallbackActivity.swift`) so streaks, heatmaps, and cost stay alive while Claude is capped. Ready for review on `develop` before PR to `main` and v1.11.0 release.
+Last updated: 2026-12-17 for v1.11.0 (fallback depth and polish): persisted per-provider fallback history (`FallbackHistoryStore`) and Dashboard Usage provider switcher, fallback menu sparklines and deep-links, hover tooltip on capped Claude showing exact reset time, custom executable JSON script fallback (`CustomScriptUsageService`), and optional local Antigravity and Codex transcript scanning (`FallbackActivity.swift`) for streaks, heatmap, and cost. Ready for PR to `main` and v1.11.0 release.
 
 ## Phases (release lines)
 
@@ -22,6 +22,10 @@ Last updated: 2026-12-17 on `develop` for v1.11.0 (fallback depth and polish): a
 - [x] v1.10.0 Fallback providers (Gemini and Codex, D-014): `UsageProvider.swift`,
   `GeminiUsageService.swift`, `CodexUsageService.swift`, Secondary/Third Settings pickers,
   dynamic pill switcher, provider-aware notifications and Copy usage, 39 new tests
+- [x] v1.11.0 Fallback depth: `FallbackHistoryStore`, Dashboard Usage provider switcher,
+  fallback menu sparklines and deep-links, capped-Claude reset tooltip,
+  `CustomScriptUsageService`, local Antigravity/Codex activity and streak scanning
+  (`FallbackActivity.swift`), 11 new tests
 - [ ] Exploratory: real prepaid balance [23], multi-account [24], WidgetKit [25] (parked, D-012). Not started, demand unvalidated.
 
 ## What is true now
