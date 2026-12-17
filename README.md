@@ -55,8 +55,10 @@ Click any usage/cost/activity row in the menu — or pick **Dashboard** — to o
 single tabbed window (built with SwiftUI + Swift Charts) that holds the richer
 detail the menu deliberately leaves out:
 
-- **Usage** — a 5h/7d utilization **history chart** recorded over time, plus the
-  current session/weekly/Sonnet cards and reset countdowns, and a **plan-fit nudge**
+- **Usage** — a 5h/7d utilization **history chart** recorded over time, a
+  segmented provider switcher, a ranked **Headroom comparison** (`100 − max(5h,
+  7d)`) when 2+ accounts or providers are loaded, plus the current
+  session/weekly/Sonnet cards, reset countdowns, and a **plan-fit nudge**
   ("often near your limits" / "comfortable headroom") inferred from your observed
   limit-pressure and any overage — no plan tier assumed.
 - **Cost** — today / month-to-date / projected **spend cards**, a **per-model
@@ -105,17 +107,19 @@ To remove history deliberately, `brew uninstall --zap claudeglance` clears both
 locations; a plain uninstall leaves them, which is what makes a reinstall pick up
 where you left off.
 
-## Fallback providers (Gemini & Codex)
+## Fallback providers & multi-account Claude
 
 ClaudeGlance stays Claude-primary and quiet by default, with optional **Secondary**
-and **Third** fallback slots for when Claude hits its 5-hour or weekly limit:
+and **Third** fallback slots for when your primary Claude account hits its 5-hour
+or weekly limit:
 
-- **Supported fallbacks:** **Gemini (Antigravity)** via `agy usage --json`,
-  **Codex (OpenAI)** via `codex app-server --stdio` (`account/rateLimits/read`),
-  and **Custom script** (any executable printing minimal quota JSON for tools
-  like Cursor or GitHub Copilot). All run official CLIs or your chosen
-  executable directly via `Process` — no web-cookie scraping and no extra
-  sign-in flows inside ClaudeGlance.
+- **Supported fallbacks:** **Second Claude account** (e.g. personal + work, with
+  a custom label and its own isolated macOS Keychain item
+  `ClaudeGlance-credentials-secondary`), **Gemini (Antigravity)** via `agy usage
+  --json`, **Codex (OpenAI)** via `codex app-server --stdio`
+  (`account/rateLimits/read`), and **Custom script** (any executable printing
+  minimal quota JSON for tools like Cursor or GitHub Copilot). Local CLI and
+  script fallbacks run directly via `Process` with no web-cookie scraping.
 - **Zero clutter when unused:** Fallback providers stay off and unpolled unless
   you toggle **Show fallback now** in Settings or Claude nears its cap.
 - **Auto-prepare & stand-down:** When **Auto-enable** is on (default 99%,

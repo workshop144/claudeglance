@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-12-17 for v1.12.0 (multi-account Claude [24]): parameterized `OAuthLoginService` with an isolated second Keychain item (`ClaudeGlance-credentials-secondary`), added `SecondaryClaudeUsageService` and `ProviderID.claudeSecondary` with user-editable label, Settings sign-in controls, Usage credits support, Dashboard Usage headroom comparison (`100 - max(5h, 7d)`), and unit tests in `MultiAccountClaudeTests.swift`. Developing on `develop` for local preview before PR to `main`.
+Last updated: 2026-12-17 for v1.12.0 (multi-account Claude [24]): parameterized `OAuthLoginService` with an isolated second Keychain item (`ClaudeGlance-credentials-secondary`), added `SecondaryClaudeUsageService` and `ProviderID.claudeSecondary` with user-editable label, Settings sign-in controls, Usage credits support, Dashboard Usage headroom comparison (`100 - max(5h, 7d)`), updated CHANGELOG/README/SECURITY/ROADMAP, and 10 unit tests in `MultiAccountClaudeTests.swift`. Ready for PR to `main` and v1.12.0 release.
 
 ## Phases (release lines)
 
@@ -26,10 +26,10 @@ Last updated: 2026-12-17 for v1.12.0 (multi-account Claude [24]): parameterized 
   fallback menu sparklines and deep-links, capped-Claude reset tooltip,
   `CustomScriptUsageService`, local Antigravity/Codex activity and streak scanning
   (`FallbackActivity.swift`), 11 new tests
-- [ ] v1.12.0 Multi-account Claude [24] (in progress on `develop`): `OAuthLoginService.secondary`
-  with isolated Keychain item `ClaudeGlance-credentials-secondary`, `SecondaryClaudeUsageService`,
+- [x] v1.12.0 Multi-account Claude [24]: `OAuthLoginService.secondary` with isolated Keychain
+  item `ClaudeGlance-credentials-secondary`, `SecondaryClaudeUsageService`,
   `ProviderID.claudeSecondary`, user-editable label, Settings sign-in UI, Usage credits row,
-  Dashboard headroom comparison (`100 - max(5h, 7d)`), and unit tests
+  Dashboard headroom comparison (`100 - max(5h, 7d)`), 10 new tests
 - [ ] Exploratory: real prepaid balance [23], WidgetKit [25] (parked, D-012). Not started, demand unvalidated.
 
 ## What is true now
