@@ -110,22 +110,28 @@ where you left off.
 ClaudeGlance stays Claude-primary and quiet by default, with optional **Secondary**
 and **Third** fallback slots for when Claude hits its 5-hour or weekly limit:
 
-- **Supported fallbacks:** **Gemini (Antigravity)** via `agy usage --json` and
-  **Codex (OpenAI)** via `codex app-server --stdio` (`account/rateLimits/read`).
-  Both use the official local CLIs directly — no web-cookie scraping and no
-  extra sign-in flows inside ClaudeGlance.
+- **Supported fallbacks:** **Gemini (Antigravity)** via `agy usage --json`,
+  **Codex (OpenAI)** via `codex app-server --stdio` (`account/rateLimits/read`),
+  and **Custom script** (any executable printing minimal quota JSON for tools
+  like Cursor or GitHub Copilot). All run official CLIs or your chosen
+  executable directly via `Process` — no web-cookie scraping and no extra
+  sign-in flows inside ClaudeGlance.
 - **Zero clutter when unused:** Fallback providers stay off and unpolled unless
   you toggle **Show fallback now** in Settings or Claude nears its cap.
 - **Auto-prepare & stand-down:** When **Auto-enable** is on (default 99%,
-  configurable 80–100%) and your selected CLI is installed, hitting the cap on
-  Claude's 5-hour or weekly window automatically brings your Secondary fallback
-  online (and cascades to Third if configured and Secondary also hits its limit).
-  At 100% Claude usage, the menu bar collapses Claude's cap into a muted
-  `Ø →Gemini 57%/21% · 3h12m` (showing the 5h window and countdown only when 5h
-  usage is above 0%) and hides Claude's health dot while capped. Once Claude
-  resets, auto-activated fallbacks stand down and return to Claude automatically.
-- **One-click switching:** When a fallback is active, a compact pill switcher at
-  the top of the menu swaps between Claude, Secondary, and Third in place.
+  configurable 80–100%) and your selected CLI/script is available, hitting the
+  cap on Claude's 5-hour or weekly window automatically brings your Secondary
+  fallback online (and cascades to Third if configured and Secondary also hits
+  its limit). At 100% Claude usage, the menu bar collapses Claude's cap into a
+  muted `Ø →Gemini 57%/21% · 3h12m` (hover to see Claude's exact reset time),
+  shows the 5h window and countdown only when 5h usage is above 0%, and hides
+  Claude's health dot while capped. Once Claude resets, auto-activated fallbacks
+  stand down and return to Claude automatically.
+- **History, streaks & one-click switching:** Fallback utilization is persisted
+  in `fallback-history.json` for in-menu sparklines and the Dashboard **Usage**
+  tab's provider switcher. Local Antigravity and Codex transcripts can also feed
+  Today's tokens, streak, heatmap, cost breakdown, and Wrapped card (toggle in
+  Settings) so your streak never breaks when Claude is capped.
 
 ## Copy usage
 
@@ -265,10 +271,11 @@ show just a countdown, just percentages, or any mix.
 | Setting | Default | Description |
 |---------|---------|-------------|
 | Launch at login | Off | Start the app automatically when you log in |
-| Secondary fallback | Gemini | Optional fallback provider (`None`, `Gemini`, or `Codex`) when Claude nears its limit |
+| Secondary fallback | Gemini | Optional fallback provider (`None`, `Gemini`, `Codex`, or `Custom script`) when Claude nears its limit |
 | Third fallback | None | Optional third fallback if Secondary also hits its limit |
 | Show fallback now | Off | Manually show configured fallback(s) in the menu bar immediately |
 | Auto-enable at 99% | On | Automatically prepare fallback(s) at 80–100% usage and stand down on reset |
+| Include fallback logs in activity & streak | On | Fold local Antigravity and Codex logs into Today's tokens, streak, heatmap, and cost charts |
 | Automatically check for updates | On | Check daily and offer new versions; "Check now" checks immediately (not shown for Nix or dev builds) |
 | Show menu-bar icon | On | Show the icon/gauge; off = a text-only menu bar |
 | Show remaining, not used | Off | Display headroom (`84% left`) instead of utilization (`16%`) |

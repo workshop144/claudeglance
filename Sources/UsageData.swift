@@ -45,7 +45,7 @@ struct AppSettings: Codable {
     // [22] How often to poll the OAuth usage endpoint, in minutes (1–30).
     var usageRefreshMinutes: Int = 5
 
-    // Fallback provider chain (Secondary + optional Third, e.g. Gemini / Codex).
+    // Fallback provider chain (Secondary + optional Third, e.g. Gemini / Codex / Custom).
     // Stored as non-optional `FallbackSlot` so explicit "None" persists across
     // launches instead of falling back to the legacy default.
     var secondaryFallbackSlot: FallbackSlot = .gemini
@@ -55,6 +55,12 @@ struct AppSettings: Codable {
     // `geminiAutoEnableThreshold`% on 5h or weekly (only when its CLI is installed).
     var geminiAutoEnable: Bool = true
     var geminiAutoEnableThreshold: Int = 99
+    // Custom script fallback configuration (used when a slot is set to `.custom`).
+    var customFallbackScriptPath: String = ""
+    var customFallbackName: String = "Custom"
+    // Include local Antigravity & Codex transcripts in Today's activity, streak,
+    // heatmap, cost, and Wrapped stats so streaks survive Claude cap periods.
+    var includeFallbackActivity: Bool = true
     // Currently viewed provider in the menu bar and dropdown menu.
     var activeProvider: ProviderID = .claude
 
@@ -105,6 +111,9 @@ struct AppSettings: Codable {
         geminiAutoEnableThreshold = clampedFallbackThreshold(
             try c.decodeIfPresent(Int.self, forKey: .geminiAutoEnableThreshold) ?? 99
         )
+        customFallbackScriptPath = try c.decodeIfPresent(String.self, forKey: .customFallbackScriptPath) ?? ""
+        customFallbackName = try c.decodeIfPresent(String.self, forKey: .customFallbackName) ?? "Custom"
+        includeFallbackActivity = try c.decodeIfPresent(Bool.self, forKey: .includeFallbackActivity) ?? true
         activeProvider = try c.decodeIfPresent(ProviderID.self, forKey: .activeProvider) ?? .claude
     }
 }

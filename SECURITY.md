@@ -42,11 +42,14 @@ public key built into it, and macOS also checks the update's Developer ID
 signature. Reports about the update path are welcome too.
 
 Optional fallback providers (1.10.0 on) invoke the user's locally installed
-Antigravity CLI (`agy usage --json`) or Codex CLI (`codex app-server --stdio`,
-sending `account/rateLimits/read`) directly via `Process` with no shell
-interpolation and a 15-second timeout. They run only when explicitly enabled or
-auto-triggered by a configured fallback slot, and ClaudeGlance never reads,
-caches, or transmits Google or OpenAI credentials itself.
+Antigravity CLI (`agy usage --json`), Codex CLI (`codex app-server --stdio`,
+sending `account/rateLimits/read`), or (1.11.0 on) a user-selected executable
+script directly via `Process` with no shell interpolation and a 15-second
+timeout. They run only when explicitly enabled or auto-triggered by a configured
+fallback slot, and ClaudeGlance never reads, caches, or transmits Google,
+OpenAI, or third-party credentials itself. Optional local activity scanning
+(1.11.0 on) reads only token-count metadata from `~/.gemini/antigravity-cli/brain`
+and `~/.codex/sessions` locally on disk; nothing leaves the machine.
 
 > Note: the browser flow reuses Claude's **public** OAuth client (the same public
 > client the Claude Code CLI uses; no client secret is involved). There is no

@@ -245,6 +245,7 @@ final class MetricsService: ObservableObject {
     private let interval: TimeInterval = 60
     private let queue = DispatchQueue(label: "io.github.broots144.ClaudeGlance.metrics", qos: .utility)
     private let cache = TranscriptCache()   // touched only on `queue`
+    private let fallbackCache = FallbackTranscriptCache()
     private let gate = ScanGate()
 
     private init() {}
@@ -291,7 +292,13 @@ final class MetricsService: ObservableObject {
         let cutoff = min(startMonth, startYesterday, lookbackStart)
 
         // Scan every configured Claude config dir [#22], not just ~/.claude.
-        let entries = cache.entries(in: claudeProjectsDirectories(), modifiedSince: cutoff)
+        var entries = cache.entries(in: claudeProjectsDirectories(), modifiedSince: cutoff)
+
+        // Optionally fold in local Antigravity and Codex transcripts so coding
+        // streaks, the heatmap, and Today's activity stay live during fallback days.
+        if SettingsManager.shared.settings.includeFallbackActivity {
+            entries.append(contentsOf: fallbackCache.entries(modifiedSince: cutoff))
+        }
 
         var metrics = aggregateMetrics(entries: entries, now: now)
 
