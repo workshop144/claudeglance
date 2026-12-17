@@ -7,6 +7,7 @@ import Foundation
 /// auto-prepared) fallbacks when Claude hits its limit.
 enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashable {
     case claude
+    case claudeSecondary
     case gemini
     case codex
     case custom
@@ -14,32 +15,35 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
     var id: String { rawValue }
 
     /// Providers eligible to fill the Secondary / Third fallback slots.
-    static var fallbackCandidates: [ProviderID] { [.gemini, .codex, .custom] }
+    static var fallbackCandidates: [ProviderID] { [.claudeSecondary, .gemini, .codex, .custom] }
 
     var displayName: String {
         switch self {
-        case .claude: return "Claude"
-        case .gemini: return "Gemini"
-        case .codex:  return "Codex"
-        case .custom: return "Custom"
+        case .claude:          return "Claude"
+        case .claudeSecondary: return "Claude 2"
+        case .gemini:          return "Gemini"
+        case .codex:           return "Codex"
+        case .custom:          return "Custom"
         }
     }
 
     var fullDisplayName: String {
         switch self {
-        case .claude: return "Claude"
-        case .gemini: return "Gemini (Antigravity)"
-        case .codex:  return "Codex (OpenAI)"
-        case .custom: return "Custom script"
+        case .claude:          return "Claude"
+        case .claudeSecondary: return "Second Claude account"
+        case .gemini:          return "Gemini (Antigravity)"
+        case .codex:           return "Codex (OpenAI)"
+        case .custom:          return "Custom script"
         }
     }
 
     var menuSymbolName: String {
         switch self {
-        case .claude: return "chart.pie"
-        case .gemini: return "sparkles"
-        case .codex:  return "terminal"
-        case .custom: return "applescript"
+        case .claude:          return "chart.pie"
+        case .claudeSecondary: return "person.2.fill"
+        case .gemini:          return "sparkles"
+        case .codex:           return "terminal"
+        case .custom:          return "applescript"
         }
     }
 
@@ -48,19 +52,21 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
     /// the default menu bar completely unchanged.
     var menuBarBadge: String? {
         switch self {
-        case .claude: return nil
-        case .gemini: return "Gemini"
-        case .codex:  return "Codex"
-        case .custom: return "Custom"
+        case .claude:          return nil
+        case .claudeSecondary: return "Claude 2"
+        case .gemini:          return "Gemini"
+        case .codex:           return "Codex"
+        case .custom:          return "Custom"
         }
     }
 
     var capabilities: ProviderCapabilities {
         switch self {
-        case .claude: return .all
-        case .gemini: return [.secondaryModelBucket]
-        case .codex:  return []
-        case .custom: return []
+        case .claude:          return .all
+        case .claudeSecondary: return [.usageCredits, .secondaryModelBucket]
+        case .gemini:          return [.secondaryModelBucket]
+        case .codex:           return []
+        case .custom:          return []
         }
     }
 }
@@ -196,6 +202,7 @@ extension UsageSnapshot {
 /// serializes as `"none"` (instead of an omitted key) and survives restarts.
 enum FallbackSlot: String, Codable, CaseIterable, Identifiable, Equatable, Hashable {
     case none
+    case claudeSecondary
     case gemini
     case codex
     case custom
@@ -204,19 +211,21 @@ enum FallbackSlot: String, Codable, CaseIterable, Identifiable, Equatable, Hasha
 
     var provider: ProviderID? {
         switch self {
-        case .none:   return nil
-        case .gemini: return .gemini
-        case .codex:  return .codex
-        case .custom: return .custom
+        case .none:            return nil
+        case .claudeSecondary: return .claudeSecondary
+        case .gemini:          return .gemini
+        case .codex:           return .codex
+        case .custom:          return .custom
         }
     }
 
     init(provider: ProviderID?) {
         switch provider {
-        case .gemini: self = .gemini
-        case .codex:  self = .codex
-        case .custom: self = .custom
-        case .claude, .none: self = .none
+        case .claudeSecondary: self = .claudeSecondary
+        case .gemini:          self = .gemini
+        case .codex:           self = .codex
+        case .custom:          self = .custom
+        case .claude, .none:   self = .none
         }
     }
 
@@ -497,6 +506,57 @@ func preferredInlineFallback(
     return first
 }
 
+// MARK: - Headroom comparison (pure, testable)
+
+/// Available capacity headroom (0–100) for an account or provider:
+/// `100 - max(fiveHour ?? 0, sevenDay ?? 0)`, clamped to 0...100.
+/// Higher means more room left before hitting any limit window.
+func headroomScore(fiveHour: Int?, sevenDay: Int?) -> Int {
+    let peak = max(fiveHour ?? 0, sevenDay ?? 0)
+    return min(100, max(0, 100 - peak))
+}
+
+/// One row in the Dashboard › Usage headroom comparison table.
+struct AccountHeadroomRow: Equatable, Identifiable {
+    let provider: ProviderID
+    let label: String
+    let fiveHour: Int?
+    let sevenDay: Int?
+    let headroom: Int
+    let isPrimary: Bool
+
+    var id: ProviderID { provider }
+
+    init(provider: ProviderID, label: String, fiveHour: Int?, sevenDay: Int?, isPrimary: Bool = false) {
+        self.provider = provider
+        self.label = label
+        self.fiveHour = fiveHour
+        self.sevenDay = sevenDay
+        self.headroom = headroomScore(fiveHour: fiveHour, sevenDay: sevenDay)
+        self.isPrimary = isPrimary
+    }
+}
+
+/// Rank accounts/providers by highest headroom first, breaking ties by
+/// preferring primary Claude, then lower weekly usage, then label.
+func rankedAccountHeadroom(_ rows: [AccountHeadroomRow]) -> [AccountHeadroomRow] {
+    rows.sorted { lhs, rhs in
+        if lhs.headroom != rhs.headroom { return lhs.headroom > rhs.headroom }
+        if lhs.isPrimary != rhs.isPrimary { return lhs.isPrimary }
+        let lhsWeek = lhs.sevenDay ?? 0
+        let rhsWeek = rhs.sevenDay ?? 0
+        if lhsWeek != rhsWeek { return lhsWeek < rhsWeek }
+        return lhs.label.localizedCaseInsensitiveCompare(rhs.label) == .orderedAscending
+    }
+}
+
+/// Resolved display label for a second Claude account: uses the user's trimmed
+/// custom label when non-empty, falling back to `"Claude 2"`.
+func resolvedSecondaryClaudeLabel(_ raw: String) -> String {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? ProviderID.claudeSecondary.displayName : trimmed
+}
+
 // MARK: - Notification copy (pure, testable)
 
 struct NotificationCopy: Equatable {
@@ -513,14 +573,18 @@ func fallbackActivatedNotification(
     upstream: ProviderID,
     fallback: ProviderID,
     window: String,
-    utilization: Int
+    utilization: Int,
+    upstreamName: String? = nil,
+    fallbackName: String? = nil
 ) -> NotificationCopy {
+    let upLabel = upstreamName ?? upstream.displayName
+    let fbLabel = fallbackName ?? fallback.displayName
     let title = utilization >= 100
-        ? "\(upstream.displayName) \(window) limit reached (100%)"
-        : "\(upstream.displayName) \(window) usage at \(utilization)%"
+        ? "\(upLabel) \(window) limit reached (100%)"
+        : "\(upLabel) \(window) usage at \(utilization)%"
     let body = upstream == .claude
-        ? "Showing \(fallback.displayName) quota alongside Claude in your menu bar."
-        : "Showing \(fallback.displayName) quota in your menu bar."
+        ? "Showing \(fbLabel) quota alongside Claude in your menu bar."
+        : "Showing \(fbLabel) quota in your menu bar."
     return NotificationCopy(title: title, body: body, isCritical: false)
 }
 
@@ -529,13 +593,15 @@ func fallbackActivatedNotification(
 func claudeUsageAlertNotification(
     alert: UsageAlert,
     usage: Int,
-    secondaryFallback: ProviderID?
+    secondaryFallback: ProviderID?,
+    secondaryName: String? = nil
 ) -> NotificationCopy {
     switch alert {
     case .critical:
         let suffix: String
         if let secondaryFallback {
-            suffix = " \(secondaryFallback.displayName) is configured as your fallback."
+            let label = secondaryName ?? secondaryFallback.displayName
+            suffix = " \(label) is configured as your fallback."
         } else {
             suffix = " Consider pausing non-essential tasks."
         }
@@ -583,6 +649,7 @@ final class ProviderManager: ObservableObject {
     private var secondaryTracker = FallbackTracker()
     private var tertiaryTracker = FallbackTracker()
     private let settingsManager = SettingsManager.shared
+    private let secondaryClaudeService = SecondaryClaudeUsageService.shared
     private let geminiService = GeminiUsageService.shared
     private let codexService = CodexUsageService.shared
     private let customService = CustomScriptUsageService.shared
@@ -652,25 +719,41 @@ final class ProviderManager: ObservableObject {
     // MARK: - Unified provider data access
 
     func displayName(for provider: ProviderID) -> String {
-        provider == .custom ? customService.effectiveName : provider.displayName
+        switch provider {
+        case .claudeSecondary:
+            return resolvedSecondaryClaudeLabel(settingsManager.settings.secondaryClaudeName)
+        case .custom:
+            return customService.effectiveName
+        case .claude, .gemini, .codex:
+            return provider.displayName
+        }
     }
 
     func fullDisplayName(for provider: ProviderID) -> String {
-        provider == .custom ? customService.effectiveName : provider.fullDisplayName
+        switch provider {
+        case .claudeSecondary:
+            let label = displayName(for: .claudeSecondary)
+            return label.localizedCaseInsensitiveContains("claude") ? label : "\(label) (Claude)"
+        case .custom:
+            return customService.effectiveName
+        case .claude, .gemini, .codex:
+            return provider.fullDisplayName
+        }
     }
 
     func isCLIAvailable(_ provider: ProviderID) -> Bool {
         switch provider {
-        case .claude: return true
-        case .gemini: return geminiService.isCLIAvailable
-        case .codex:  return codexService.isCLIAvailable
-        case .custom: return customService.isScriptAvailable
+        case .claude:          return true
+        case .claudeSecondary: return OAuthLoginService.secondary.isSignedIn
+        case .gemini:          return geminiService.isCLIAvailable
+        case .codex:           return codexService.isCLIAvailable
+        case .custom:          return customService.isScriptAvailable
         }
     }
 
     func detectedCLIPath(_ provider: ProviderID) -> String? {
         switch provider {
-        case .claude: return nil
+        case .claude, .claudeSecondary: return nil
         case .gemini: return geminiService.detectedCLIPath
         case .codex:  return codexService.detectedCLIPath
         case .custom: return customService.resolvedPath
@@ -679,55 +762,61 @@ final class ProviderManager: ObservableObject {
 
     func snapshot(for provider: ProviderID) -> ProviderSnapshot {
         switch provider {
-        case .claude: return UsageService.shared.currentUsage.asProviderSnapshot()
-        case .gemini: return geminiService.currentSnapshot
-        case .codex:  return codexService.currentSnapshot
-        case .custom: return customService.currentSnapshot
+        case .claude:          return UsageService.shared.currentUsage.asProviderSnapshot()
+        case .claudeSecondary: return secondaryClaudeService.currentSnapshot
+        case .gemini:          return geminiService.currentSnapshot
+        case .codex:           return codexService.currentSnapshot
+        case .custom:          return customService.currentSnapshot
         }
     }
 
     func hasLoaded(_ provider: ProviderID) -> Bool {
         switch provider {
-        case .claude: return UsageService.shared.hasLoaded
-        case .gemini: return geminiService.hasLoaded
-        case .codex:  return codexService.hasLoaded
-        case .custom: return customService.hasLoaded
+        case .claude:          return UsageService.shared.hasLoaded
+        case .claudeSecondary: return secondaryClaudeService.hasLoaded
+        case .gemini:          return geminiService.hasLoaded
+        case .codex:           return codexService.hasLoaded
+        case .custom:          return customService.hasLoaded
         }
     }
 
     func isLoading(_ provider: ProviderID) -> Bool {
         switch provider {
-        case .claude: return UsageService.shared.isLoading
-        case .gemini: return geminiService.isLoading
-        case .codex:  return codexService.isLoading
-        case .custom: return customService.isLoading
+        case .claude:          return UsageService.shared.isLoading
+        case .claudeSecondary: return secondaryClaudeService.isLoading
+        case .gemini:          return geminiService.isLoading
+        case .codex:           return codexService.isLoading
+        case .custom:          return customService.isLoading
         }
     }
 
     func error(for provider: ProviderID) -> String? {
         switch provider {
-        case .claude: return UsageService.shared.error
-        case .gemini: return geminiService.error
-        case .codex:  return codexService.error
-        case .custom: return customService.error
+        case .claude:          return UsageService.shared.error
+        case .claudeSecondary: return secondaryClaudeService.error
+        case .gemini:          return geminiService.error
+        case .codex:           return codexService.error
+        case .custom:          return customService.error
         }
     }
 
     func fiveHourBurn(for provider: ProviderID) -> BurnEstimate? {
         switch provider {
-        case .claude: return UsageService.shared.fiveHourBurn
-        case .gemini: return geminiService.fiveHourBurn
-        case .codex:  return codexService.fiveHourBurn
-        case .custom: return customService.fiveHourBurn
+        case .claude:          return UsageService.shared.fiveHourBurn
+        case .claudeSecondary: return secondaryClaudeService.fiveHourBurn
+        case .gemini:          return geminiService.fiveHourBurn
+        case .codex:           return codexService.fiveHourBurn
+        case .custom:          return customService.fiveHourBurn
         }
     }
 
     func refresh(_ provider: ProviderID, manual: Bool = true) {
         switch provider {
-        case .claude: UsageService.shared.fetchUsage(manual: manual)
-        case .gemini: geminiService.fetchUsage(manual: manual)
-        case .codex:  codexService.fetchUsage(manual: manual)
-        case .custom: customService.fetchUsage(manual: manual)
+        case .claude:          UsageService.shared.fetchUsage(manual: manual)
+        case .claudeSecondary: secondaryClaudeService.fetchUsage(manual: manual)
+        case .gemini:          geminiService.fetchUsage(manual: manual)
+        case .codex:           codexService.fetchUsage(manual: manual)
+        case .custom:          customService.fetchUsage(manual: manual)
         }
     }
 
@@ -856,6 +945,11 @@ final class ProviderManager: ObservableObject {
     /// never polls unless it is currently in `activeFallbacks`.
     func syncWithSettings() {
         let active = activeFallbacks
+        if active.contains(.claudeSecondary) && OAuthLoginService.secondary.isSignedIn {
+            secondaryClaudeService.startPolling()
+        } else {
+            secondaryClaudeService.stopPolling()
+        }
         if active.contains(.gemini) {
             geminiService.startPolling()
         } else {

@@ -55,6 +55,8 @@ struct AppSettings: Codable {
     // `geminiAutoEnableThreshold`% on 5h or weekly (only when its CLI is installed).
     var geminiAutoEnable: Bool = true
     var geminiAutoEnableThreshold: Int = 99
+    // User-editable label for a second Claude account (e.g. "Work" or "Claude 2").
+    var secondaryClaudeName: String = "Claude 2"
     // Custom script fallback configuration (used when a slot is set to `.custom`).
     var customFallbackScriptPath: String = ""
     var customFallbackName: String = "Custom"
@@ -111,6 +113,7 @@ struct AppSettings: Codable {
         geminiAutoEnableThreshold = clampedFallbackThreshold(
             try c.decodeIfPresent(Int.self, forKey: .geminiAutoEnableThreshold) ?? 99
         )
+        secondaryClaudeName = try c.decodeIfPresent(String.self, forKey: .secondaryClaudeName) ?? "Claude 2"
         customFallbackScriptPath = try c.decodeIfPresent(String.self, forKey: .customFallbackScriptPath) ?? ""
         customFallbackName = try c.decodeIfPresent(String.self, forKey: .customFallbackName) ?? "Custom"
         includeFallbackActivity = try c.decodeIfPresent(Bool.self, forKey: .includeFallbackActivity) ?? true
