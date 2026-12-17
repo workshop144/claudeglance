@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.0] — Multi-account Claude
+
+### Added
+- **Second Claude account support.** Pick **Second Claude account** for your
+  Secondary or Third fallback slot in Settings (for example, `Claude → Work →
+  Gemini`), give it a custom label (defaults to `Claude 2`), and sign in with
+  your second Claude account using its own isolated macOS Keychain item
+  (`ClaudeGlance-credentials-secondary`).
+- **Full quota & Usage credits glance for the second account.** Tracks 5-hour,
+  7-day, and Sonnet utilization, burn rate, 5-hour menu sparklines,
+  `fallback-history.json` charts, and pay-as-you-go **Usage credits** status
+  (`extra_usage`), with zero background polling unless active and signed in.
+- **Dashboard headroom comparison.** **Dashboard › Usage** now shows a ranked
+  **Headroom comparison** table (`100 − max(5h, 7d)`) whenever two or more
+  accounts or providers have loaded readings, with click-to-switch rows so you
+  can see at a glance which account has the most capacity left.
+- **Custom account names in notifications.** Fallback activation and critical
+  usage notifications use your custom label (e.g. `Work`, `Cursor`) everywhere.
+
+### Fixed
+- Removed a duplicate Custom script configuration block in Settings when a
+  custom fallback was selected.
+
 ## [1.11.0] — Fallback depth
 
 ### Added

@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-12-17 for v1.11.0 (fallback depth and polish): persisted per-provider fallback history (`FallbackHistoryStore`) and Dashboard Usage provider switcher, fallback menu sparklines and deep-links, hover tooltip on capped Claude showing exact reset time, custom executable JSON script fallback (`CustomScriptUsageService`), and optional local Antigravity and Codex transcript scanning (`FallbackActivity.swift`) for streaks, heatmap, and cost. Ready for PR to `main` and v1.11.0 release.
+Last updated: 2026-12-17 for v1.12.0 (multi-account Claude [24]): parameterized `OAuthLoginService` with an isolated second Keychain item (`ClaudeGlance-credentials-secondary`), added `SecondaryClaudeUsageService` and `ProviderID.claudeSecondary` with user-editable label, Settings sign-in controls, Usage credits support, Dashboard Usage headroom comparison (`100 - max(5h, 7d)`), updated CHANGELOG/README/SECURITY/ROADMAP, and 10 unit tests in `MultiAccountClaudeTests.swift`. Ready for PR to `main` and v1.12.0 release.
 
 ## Phases (release lines)
 
@@ -26,7 +26,11 @@ Last updated: 2026-12-17 for v1.11.0 (fallback depth and polish): persisted per-
   fallback menu sparklines and deep-links, capped-Claude reset tooltip,
   `CustomScriptUsageService`, local Antigravity/Codex activity and streak scanning
   (`FallbackActivity.swift`), 11 new tests
-- [ ] Exploratory: real prepaid balance [23], multi-account [24], WidgetKit [25] (parked, D-012). Not started, demand unvalidated.
+- [x] v1.12.0 Multi-account Claude [24]: `OAuthLoginService.secondary` with isolated Keychain
+  item `ClaudeGlance-credentials-secondary`, `SecondaryClaudeUsageService`,
+  `ProviderID.claudeSecondary`, user-editable label, Settings sign-in UI, Usage credits row,
+  Dashboard headroom comparison (`100 - max(5h, 7d)`), 10 new tests
+- [ ] Exploratory: real prepaid balance [23], WidgetKit [25] (parked, D-012). Not started, demand unvalidated.
 
 ## What is true now
 

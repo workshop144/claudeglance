@@ -27,7 +27,10 @@ we'll coordinate disclosure and credit you if you'd like.
 
 ClaudeGlance signs you in through your browser using an OAuth 2.0 PKCE flow and
 stores the resulting access/refresh tokens in its **own local macOS Keychain
-item** (`ClaudeGlance-credentials`). Tokens are sent only to Anthropic's own
+item** (`ClaudeGlance-credentials`; an optional second Claude account added in
+1.12.0 uses its own isolated item `ClaudeGlance-credentials-secondary` with the
+same PKCE, loopback `[::1]` reservation, least-privilege scope, and ACL-reclaim
+guarantees). Tokens are sent only to Anthropic's own
 OAuth token and usage endpoints over HTTPS, and are never logged or transmitted
 anywhere else. Sign-in requests only the `user:profile` scope, which is enough to
 read usage; it never requests `org:create_api_key`, so a leaked token can't mint

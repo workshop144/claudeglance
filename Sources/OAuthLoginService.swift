@@ -70,9 +70,12 @@ enum OAuthConfig {
 
     /// Our own Keychain item — created and owned by ClaudeGlance, so reading it
     /// never triggers the cross-app "allow access" password prompt that reading
-    /// Claude Code's item did. Updated in place (never delete+re-add) so any ACL
-    /// survives token refreshes.
+    /// Claude Code's item did. Re-created cleanly on save/launch (see
+    /// `keychainSave` and `reclaimStoredCredentials`) so stale ACLs never persist.
     static let keychainService = "ClaudeGlance-credentials"
+    /// Isolated Keychain item for an optional second Claude account (e.g. work
+    /// or secondary subscription). Completely separate from `keychainService`.
+    static let secondaryKeychainService = "ClaudeGlance-credentials-secondary"
 }
 
 // MARK: - Scopes (pure, testable)
@@ -605,7 +608,16 @@ struct CredentialStore {
 // MARK: - OAuthLoginService
 
 final class OAuthLoginService: ObservableObject {
-    static let shared = OAuthLoginService()
+    static let shared = OAuthLoginService(
+        keychainService: OAuthConfig.keychainService,
+        onSignInSuccess: { UsageService.shared.fetchUsage(manual: true) }
+    )
+    /// Independent OAuth session for an optional second Claude account, backed
+    /// by its own Keychain item (`OAuthConfig.secondaryKeychainService`).
+    static let secondary = OAuthLoginService(
+        keychainService: OAuthConfig.secondaryKeychainService,
+        onSignInSuccess: { SecondaryClaudeUsageService.shared.fetchUsage(manual: true) }
+    )
 
     enum AuthState: Equatable {
         case signedOut
@@ -642,11 +654,17 @@ final class OAuthLoginService: ObservableObject {
     private let refreshFlight = SingleFlight<StoredCredentials>()
 
     private let store: CredentialStore
+    let keychainServiceName: String
+    private let onSignInSuccess: () -> Void
 
-    private init() {
-        store = CredentialStore(load: OAuthLoginService.keychainLoad,
-                                save: OAuthLoginService.keychainSave,
-                                delete: OAuthLoginService.keychainDelete)
+    private init(keychainService: String, onSignInSuccess: @escaping () -> Void) {
+        self.keychainServiceName = keychainService
+        self.onSignInSuccess = onSignInSuccess
+        store = CredentialStore(
+            load: { OAuthLoginService.keychainLoad(service: keychainService) },
+            save: { try OAuthLoginService.keychainSave($0, service: keychainService) },
+            delete: { OAuthLoginService.keychainDelete(service: keychainService) }
+        )
         // Reflect any stored session on launch so the UI starts in the right state,
         // after re-creating the item under this build (see reclaimStoredCredentials).
         if let creds = reclaimStoredCredentials() {
@@ -655,9 +673,14 @@ final class OAuthLoginService: ObservableObject {
     }
 
     /// Test-only: a service over an in-memory store, with no launch-time Keychain work.
-    init(testStore: CredentialStore, urlSession: URLSession) {
+    init(testStore: CredentialStore,
+         urlSession: URLSession,
+         keychainService: String = OAuthConfig.keychainService,
+         onSignInSuccess: @escaping () -> Void = {}) {
         store = testStore
         self.urlSession = urlSession
+        self.keychainServiceName = keychainService
+        self.onSignInSuccess = onSignInSuccess
         if let creds = testStore.load() { state = .signedIn(creds.expiresAtDate) }
     }
 
@@ -676,7 +699,7 @@ final class OAuthLoginService: ObservableObject {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             return loadCredentials()
         }
-        let (status, data) = OAuthLoginService.copyCredentialsData()
+        let (status, data) = OAuthLoginService.copyCredentialsData(service: keychainServiceName)
         let decoded = data.flatMap { try? JSONDecoder().decode(StoredCredentials.self, from: $0) }
         switch launchKeychainAction(status: status, decoded: decoded != nil) {
         case .recreate:
@@ -797,7 +820,7 @@ final class OAuthLoginService: ObservableObject {
             state = .signedIn(creds.expiresAtDate)
             // Pull fresh usage immediately now that we're authenticated, and
             // bring the app forward so the result is visible without hunting.
-            UsageService.shared.fetchUsage(manual: true)
+            onSignInSuccess()
             NSApp.activate(ignoringOtherApps: true)
         } catch let error as NSError {
             state = .error(signInFailureMessage(for: error))
@@ -1033,16 +1056,16 @@ final class OAuthLoginService: ObservableObject {
 
     func loadCredentials() -> StoredCredentials? { store.load() }
 
-    private static func keychainLoad() -> StoredCredentials? {
-        let (status, data) = copyCredentialsData()
+    private static func keychainLoad(service: String = OAuthConfig.keychainService) -> StoredCredentials? {
+        let (status, data) = copyCredentialsData(service: service)
         guard status == errSecSuccess, let data else { return nil }
         return try? JSONDecoder().decode(StoredCredentials.self, from: data)
     }
 
-    private static func copyCredentialsData() -> (OSStatus, Data?) {
+    private static func copyCredentialsData(service: String = OAuthConfig.keychainService) -> (OSStatus, Data?) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: OAuthConfig.keychainService,
+            kSecAttrService as String: service,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
@@ -1058,11 +1081,12 @@ final class OAuthLoginService: ObservableObject {
     /// re-add instead; if the old item can't be removed, save nothing.
     private func saveCredentials(_ creds: StoredCredentials) throws { try store.save(creds) }
 
-    private static func keychainSave(_ creds: StoredCredentials) throws {
+    private static func keychainSave(_ creds: StoredCredentials,
+                                     service: String = OAuthConfig.keychainService) throws {
         let data = try JSONEncoder().encode(creds)
         let match: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: OAuthConfig.keychainService
+            kSecAttrService as String: service
         ]
         let deleteStatus = SecItemDelete(match as CFDictionary)
         guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
@@ -1083,10 +1107,10 @@ final class OAuthLoginService: ObservableObject {
 
     private func deleteCredentials() { store.delete() }
 
-    private static func keychainDelete() {
+    private static func keychainDelete(service: String = OAuthConfig.keychainService) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: OAuthConfig.keychainService
+            kSecAttrService as String: service
         ]
         SecItemDelete(query as CFDictionary)
     }
