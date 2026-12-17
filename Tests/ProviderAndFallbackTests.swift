@@ -330,6 +330,74 @@ final class FallbackTrackerTests: XCTestCase {
         XCTAssertFalse(tracker.isFallbackActive(manualEnabled: false))
     }
 
+    func testFiveHourResetDeactivatesEvenWhenWeeklyIsHighButUncapped() {
+        // Pro/Max user hits 5h = 100% while weekly is 92% (still below 99% cap).
+        var tracker = FallbackTracker()
+        XCTAssertEqual(
+            tracker.evaluate(
+                claudeFiveHour: 100,
+                claudeSevenDay: 92,
+                threshold: 99,
+                autoEnableConfigured: true,
+                manualEnabled: false,
+                cliAvailable: true
+            ),
+            .autoActivated(window: "5-hour", utilization: 100)
+        )
+        // 5h resets to 0%; weekly is still 92% (< 99%), so Claude is usable again -> stand down.
+        XCTAssertEqual(
+            tracker.evaluate(
+                claudeFiveHour: 0,
+                claudeSevenDay: 92,
+                threshold: 99,
+                autoEnableConfigured: true,
+                manualEnabled: false,
+                cliAvailable: true
+            ),
+            .autoDeactivated
+        )
+        XCTAssertFalse(tracker.autoActivated)
+    }
+
+    func testFiveHourResetStaysActiveWhileWeeklyIsStillCapped() {
+        var tracker = FallbackTracker()
+        _ = tracker.evaluate(
+            claudeFiveHour: 100,
+            claudeSevenDay: 100,
+            threshold: 99,
+            autoEnableConfigured: true,
+            manualEnabled: false,
+            cliAvailable: true
+        )
+        // 5h resets, but weekly is still 100% -> must stay on Gemini.
+        XCTAssertEqual(
+            tracker.evaluate(
+                claudeFiveHour: 0,
+                claudeSevenDay: 100,
+                threshold: 99,
+                autoEnableConfigured: true,
+                manualEnabled: false,
+                cliAvailable: true
+            ),
+            .none
+        )
+        XCTAssertTrue(tracker.autoActivated)
+
+        // Weekly finally resets -> stand down.
+        XCTAssertEqual(
+            tracker.evaluate(
+                claudeFiveHour: 0,
+                claudeSevenDay: 0,
+                threshold: 99,
+                autoEnableConfigured: true,
+                manualEnabled: false,
+                cliAvailable: true
+            ),
+            .autoDeactivated
+        )
+        XCTAssertFalse(tracker.autoActivated)
+    }
+
     func testManualDismissDoesNotFightUserUntilNextReset() {
         var tracker = FallbackTracker()
         _ = tracker.evaluate(

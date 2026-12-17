@@ -160,6 +160,11 @@ enum FallbackTransition: Equatable {
 struct FallbackTracker: Equatable {
     private(set) var autoActivated: Bool = false
     private(set) var dismissedForCurrentCap: Bool = false
+    /// Tracks which window(s) were at/above threshold while auto-activated so a
+    /// 5h reset cleanly stands down even if weekly is e.g. 92% (uncapped), while
+    /// keeping Gemini active if weekly is still >= threshold.
+    private var cappedFiveHour: Bool = false
+    private var cappedSevenDay: Bool = false
 
     init(autoActivated: Bool = false, dismissedForCurrentCap: Bool = false) {
         self.autoActivated = autoActivated
@@ -177,6 +182,8 @@ struct FallbackTracker: Equatable {
     mutating func markManuallyEnabled() {
         autoActivated = false
         dismissedForCurrentCap = false
+        cappedFiveHour = false
+        cappedSevenDay = false
     }
 
     /// Record that the user manually toggled the fallback OFF. If it was
@@ -185,6 +192,8 @@ struct FallbackTracker: Equatable {
     mutating func markManuallyDisabled(claudeCurrentlyCapped: Bool) {
         let wasAuto = autoActivated
         autoActivated = false
+        cappedFiveHour = false
+        cappedSevenDay = false
         if wasAuto || claudeCurrentlyCapped {
             dismissedForCurrentCap = true
         }
@@ -204,31 +213,49 @@ struct FallbackTracker: Equatable {
         let peak = max(claudeFiveHour, claudeSevenDay)
         let rearmCeiling = max(1, clampedThreshold - rearmMargin)
 
-        // Both windows well below threshold: Claude has reset (or isn't capped).
+        let fiveNowCapped = claudeFiveHour >= clampedThreshold
+        let weekNowCapped = claudeSevenDay >= clampedThreshold
+
+        // Re-arm manual dismissal once both windows are clear of the cap.
         if peak < rearmCeiling {
             dismissedForCurrentCap = false
-            if autoActivated {
+        }
+
+        if autoActivated {
+            // Remember if the other window also hit cap while we were active.
+            if fiveNowCapped { cappedFiveHour = true }
+            if weekNowCapped { cappedSevenDay = true }
+
+            // Stay active as long as either window is still capped, or any
+            // previously-capped window hasn't dropped past the re-arm margin.
+            let fiveStillBlocking = fiveNowCapped || (cappedFiveHour && claudeFiveHour >= rearmCeiling)
+            let weekStillBlocking = weekNowCapped || (cappedSevenDay && claudeSevenDay >= rearmCeiling)
+
+            if !fiveStillBlocking && !weekStillBlocking {
                 autoActivated = false
+                cappedFiveHour = false
+                cappedSevenDay = false
                 return .autoDeactivated
             }
             return .none
         }
 
-        // Still capped or near cap: check if we should auto-activate in prep.
+        // Not yet auto-activated: check if we should auto-activate in prep.
         guard autoEnableConfigured,
               cliAvailable,
               !manualEnabled,
-              !autoActivated,
               !dismissedForCurrentCap,
               peak >= clampedThreshold else {
             return .none
         }
 
         autoActivated = true
+        cappedFiveHour = fiveNowCapped
+        cappedSevenDay = weekNowCapped
         // Prefer reporting "weekly" when both are at/above threshold, since
         // weekly limits are the multi-day wall (and Ultra has no 5h cap).
-        let window = claudeSevenDay >= clampedThreshold ? "weekly" : "5-hour"
-        let util = claudeSevenDay >= clampedThreshold ? claudeSevenDay : claudeFiveHour
+        let window = weekNowCapped ? "weekly" : "5-hour"
+        let util = weekNowCapped ? claudeSevenDay : claudeFiveHour
         return .autoActivated(window: window, utilization: util)
     }
 }
