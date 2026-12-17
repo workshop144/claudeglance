@@ -366,6 +366,12 @@ final class GeminiUsageService: ObservableObject {
                             to: self.fiveHourSamples
                         )
                     }
+                    FallbackHistoryStore.shared.record(
+                        provider: .gemini,
+                        fiveHour: snapshot.fiveHour?.utilization ?? 0,
+                        sevenDay: snapshot.sevenDay?.utilization ?? 0,
+                        at: snapshot.lastUpdated
+                    )
                     self.hasLoaded = true
                     self.currentSnapshot = snapshot
                     self.error = nil

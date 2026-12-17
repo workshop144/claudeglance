@@ -372,6 +372,12 @@ final class CodexUsageService: ObservableObject {
                             to: self.fiveHourSamples
                         )
                     }
+                    FallbackHistoryStore.shared.record(
+                        provider: .codex,
+                        fiveHour: snapshot.fiveHour?.utilization ?? 0,
+                        sevenDay: snapshot.sevenDay?.utilization ?? 0,
+                        at: snapshot.lastUpdated
+                    )
                     self.hasLoaded = true
                     self.currentSnapshot = snapshot
                     self.error = nil

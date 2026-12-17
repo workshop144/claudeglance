@@ -9,17 +9,19 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
     case claude
     case gemini
     case codex
+    case custom
 
     var id: String { rawValue }
 
     /// Providers eligible to fill the Secondary / Third fallback slots.
-    static var fallbackCandidates: [ProviderID] { [.gemini, .codex] }
+    static var fallbackCandidates: [ProviderID] { [.gemini, .codex, .custom] }
 
     var displayName: String {
         switch self {
         case .claude: return "Claude"
         case .gemini: return "Gemini"
         case .codex:  return "Codex"
+        case .custom: return "Custom"
         }
     }
 
@@ -28,6 +30,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
         case .claude: return "Claude"
         case .gemini: return "Gemini (Antigravity)"
         case .codex:  return "Codex (OpenAI)"
+        case .custom: return "Custom script"
         }
     }
 
@@ -36,6 +39,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
         case .claude: return "chart.pie"
         case .gemini: return "sparkles"
         case .codex:  return "terminal"
+        case .custom: return "applescript"
         }
     }
 
@@ -47,6 +51,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
         case .claude: return nil
         case .gemini: return "Gemini"
         case .codex:  return "Codex"
+        case .custom: return "Custom"
         }
     }
 
@@ -55,6 +60,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
         case .claude: return .all
         case .gemini: return [.secondaryModelBucket]
         case .codex:  return []
+        case .custom: return []
         }
     }
 }
@@ -192,6 +198,7 @@ enum FallbackSlot: String, Codable, CaseIterable, Identifiable, Equatable, Hasha
     case none
     case gemini
     case codex
+    case custom
 
     var id: String { rawValue }
 
@@ -200,6 +207,7 @@ enum FallbackSlot: String, Codable, CaseIterable, Identifiable, Equatable, Hasha
         case .none:   return nil
         case .gemini: return .gemini
         case .codex:  return .codex
+        case .custom: return .custom
         }
     }
 
@@ -207,6 +215,7 @@ enum FallbackSlot: String, Codable, CaseIterable, Identifiable, Equatable, Hasha
         switch provider {
         case .gemini: self = .gemini
         case .codex:  self = .codex
+        case .custom: self = .custom
         case .claude, .none: self = .none
         }
     }
@@ -435,6 +444,33 @@ func shouldCollapseCappedClaudeInMenuBar(
     claudeLoaded && fallbackActive && max(claudeFiveHour, claudeSevenDay) >= 100
 }
 
+/// Hover tooltip for the menu bar when Claude is capped and a fallback is
+/// visible (e.g. "Claude resets Fri 2:00 PM (1d 16h) · Gemini"). Pure/testable.
+func cappedClaudeTooltip(
+    claudeFiveHour: Int,
+    claudeSevenDay: Int,
+    fiveHourResetAt: Date?,
+    sevenDayResetAt: Date?,
+    fallbackLabel: String,
+    now: Date = Date(),
+    calendar: Calendar = .current,
+    locale: Locale = .current
+) -> String {
+    let resetAt = claudeSevenDay >= claudeFiveHour ? sevenDayResetAt : fiveHourResetAt
+    guard let resetAt, resetAt > now else {
+        return "Claude at 100% · \(fallbackLabel)"
+    }
+    let f = DateFormatter()
+    f.locale = locale
+    f.timeZone = calendar.timeZone
+    f.setLocalizedDateFormatFromTemplate(calendar.isDate(resetAt, inSameDayAs: now) ? "jmm" : "EEEjmm")
+    let clock = f.string(from: resetAt)
+        .replacingOccurrences(of: "\u{202F}", with: " ")
+        .replacingOccurrences(of: "\u{00A0}", with: " ")
+    let remaining = formatTimeRemaining(until: resetAt, from: now)
+    return "Claude resets \(clock) (\(remaining)) · \(fallbackLabel)"
+}
+
 /// Active provider resolution: never leaves the user stranded on a disabled
 /// provider. Pure helper so menu/bar rendering always agrees.
 func effectiveActiveProvider(selected: ProviderID, activeFallbacks: [ProviderID]) -> ProviderID {
@@ -549,6 +585,7 @@ final class ProviderManager: ObservableObject {
     private let settingsManager = SettingsManager.shared
     private let geminiService = GeminiUsageService.shared
     private let codexService = CodexUsageService.shared
+    private let customService = CustomScriptUsageService.shared
 
     private init() {
         syncWithSettings()
@@ -614,11 +651,20 @@ final class ProviderManager: ObservableObject {
 
     // MARK: - Unified provider data access
 
+    func displayName(for provider: ProviderID) -> String {
+        provider == .custom ? customService.effectiveName : provider.displayName
+    }
+
+    func fullDisplayName(for provider: ProviderID) -> String {
+        provider == .custom ? customService.effectiveName : provider.fullDisplayName
+    }
+
     func isCLIAvailable(_ provider: ProviderID) -> Bool {
         switch provider {
         case .claude: return true
         case .gemini: return geminiService.isCLIAvailable
         case .codex:  return codexService.isCLIAvailable
+        case .custom: return customService.isScriptAvailable
         }
     }
 
@@ -627,6 +673,7 @@ final class ProviderManager: ObservableObject {
         case .claude: return nil
         case .gemini: return geminiService.detectedCLIPath
         case .codex:  return codexService.detectedCLIPath
+        case .custom: return customService.resolvedPath
         }
     }
 
@@ -635,6 +682,7 @@ final class ProviderManager: ObservableObject {
         case .claude: return UsageService.shared.currentUsage.asProviderSnapshot()
         case .gemini: return geminiService.currentSnapshot
         case .codex:  return codexService.currentSnapshot
+        case .custom: return customService.currentSnapshot
         }
     }
 
@@ -643,6 +691,7 @@ final class ProviderManager: ObservableObject {
         case .claude: return UsageService.shared.hasLoaded
         case .gemini: return geminiService.hasLoaded
         case .codex:  return codexService.hasLoaded
+        case .custom: return customService.hasLoaded
         }
     }
 
@@ -651,6 +700,7 @@ final class ProviderManager: ObservableObject {
         case .claude: return UsageService.shared.isLoading
         case .gemini: return geminiService.isLoading
         case .codex:  return codexService.isLoading
+        case .custom: return customService.isLoading
         }
     }
 
@@ -659,6 +709,7 @@ final class ProviderManager: ObservableObject {
         case .claude: return UsageService.shared.error
         case .gemini: return geminiService.error
         case .codex:  return codexService.error
+        case .custom: return customService.error
         }
     }
 
@@ -667,6 +718,7 @@ final class ProviderManager: ObservableObject {
         case .claude: return UsageService.shared.fiveHourBurn
         case .gemini: return geminiService.fiveHourBurn
         case .codex:  return codexService.fiveHourBurn
+        case .custom: return customService.fiveHourBurn
         }
     }
 
@@ -675,6 +727,7 @@ final class ProviderManager: ObservableObject {
         case .claude: UsageService.shared.fetchUsage(manual: manual)
         case .gemini: geminiService.fetchUsage(manual: manual)
         case .codex:  codexService.fetchUsage(manual: manual)
+        case .custom: customService.fetchUsage(manual: manual)
         }
     }
 
@@ -812,6 +865,11 @@ final class ProviderManager: ObservableObject {
             codexService.startPolling()
         } else {
             codexService.stopPolling()
+        }
+        if active.contains(.custom) {
+            customService.startPolling()
+        } else {
+            customService.stopPolling()
         }
 
         let resolved = effectiveActiveProvider(

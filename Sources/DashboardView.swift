@@ -16,6 +16,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
 /// `AppDelegate.showDashboard(_:)` to deep-link to a tab.
 final class DashboardModel: ObservableObject {
     @Published var selectedTab: DashboardTab = .activity
+    @Published var selectedUsageProvider: ProviderID = .claude
 }
 
 /// One tabbed window (same shell as Settings) surfacing the richer views of the
@@ -60,7 +61,7 @@ struct DashboardView: View {
                     case .context:
                         ContextTabView(context: context)
                     case .usage:
-                        UsageTabView(usage: usage, history: history)
+                        UsageTabView(model: model, usage: usage, history: history)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -73,11 +74,17 @@ struct DashboardView: View {
 
 // MARK: - Usage tab
 
-/// Current 5h/7d/Sonnet state plus a monochrome line chart of the recorded
-/// utilization history (from HistoryStore).
+/// Current 5h/7d/Sonnet state plus a line chart of the recorded utilization
+/// history — for Claude and any active/recorded fallback providers.
 struct UsageTabView: View {
+    @ObservedObject var model: DashboardModel
     @ObservedObject var usage: UsageService
     @ObservedObject var history: HistoryStore
+    @ObservedObject private var fallbackHistory = FallbackHistoryStore.shared
+    @ObservedObject private var providerManager = ProviderManager.shared
+    @ObservedObject private var geminiService = GeminiUsageService.shared
+    @ObservedObject private var codexService = CodexUsageService.shared
+    @ObservedObject private var customService = CustomScriptUsageService.shared
 
     /// How far back the utilization chart looks. The store keeps a year now, so
     /// the chart has to pick a window rather than plot everything.
@@ -95,61 +102,129 @@ struct UsageTabView: View {
     }
     @State private var range: Range = .week
 
-    var body: some View {
-        let snap = usage.currentUsage
-        let now = Date()
-        let shown = range.days.map { history.recent(days: $0, now: now) } ?? history.samples
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 12) {
-                statCard("Session · 5h", snap.fiveHourUtilization, snap.fiveHourResetIn)
-                statCard("Weekly · 7d", snap.sevenDayUtilization, snap.sevenDayResetIn)
-                if let sonnet = snap.sevenDaySonnetUtilization {
-                    statCard("Sonnet · 7d", sonnet, nil)
-                }
+    private var availableProviders: [ProviderID] {
+        var list: [ProviderID] = [.claude]
+        for candidate in ProviderID.fallbackCandidates {
+            let active = providerManager.activeFallbacks.contains(candidate)
+            let loaded = providerManager.hasLoaded(candidate)
+            let hasHistory = !fallbackHistory.samples(for: candidate).isEmpty
+            if active || loaded || hasHistory {
+                list.append(candidate)
             }
+        }
+        return list
+    }
 
-            Divider()
+    var body: some View {
+        let providers = availableProviders
+        let selected = providers.contains(model.selectedUsageProvider) ? model.selectedUsageProvider : .claude
 
-            HStack {
-                Text("Utilization history").font(.system(size: 13, weight: .semibold))
-                Spacer()
-                Picker("", selection: $range) {
-                    ForEach(Range.allCases) { Text($0.rawValue).tag($0) }
+        VStack(alignment: .leading, spacing: 20) {
+            if providers.count > 1 {
+                Picker("", selection: $model.selectedUsageProvider) {
+                    ForEach(providers) { provider in
+                        Text(providerManager.displayName(for: provider)).tag(provider)
+                    }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 200)
-            }
-            if shown.count >= 2 {
-                Chart {
-                    ForEach(shown, id: \.t) { s in
-                        LineMark(x: .value("Time", s.t), y: .value("%", s.h5))
-                            .foregroundStyle(by: .value("Window", "5h"))
-                    }
-                    ForEach(shown, id: \.t) { s in
-                        LineMark(x: .value("Time", s.t), y: .value("%", s.h7))
-                            .foregroundStyle(by: .value("Window", "7d"))
-                    }
-                }
-                .chartYScale(domain: 0...100)
-                .chartForegroundStyleScale(["5h": Color.orange, "7d": Color.blue])
-                .frame(height: 200)
-            } else {
-                collecting
             }
 
-            // Plan-fit nudge [#28] — only when there's enough signal to say something.
-            // Always the last 7 days, whatever the chart is showing: plan fit is a
-            // question about current pressure, and an all-time peak would pin it to
-            // the worst week of the year forever.
-            if let rec = planRecommendation(samples: history.recent(days: 7, now: now),
-                                            overageEnabled: snap.extraUsageEnabled,
-                                            overageUsedCents: snap.extraUsageUsedCents,
-                                            now: now) {
-                Divider()
-                Text("Plan fit").font(.system(size: 13, weight: .semibold))
-                planFitCard(rec)
+            if selected == .claude {
+                claudeUsageBody
+            } else {
+                fallbackUsageBody(for: selected)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var claudeUsageBody: some View {
+        let snap = usage.currentUsage
+        let now = Date()
+        let shown = range.days.map { history.recent(days: $0, now: now) } ?? history.samples
+        HStack(spacing: 12) {
+            statCard("Session · 5h", snap.fiveHourUtilization, snap.fiveHourResetIn)
+            statCard("Weekly · 7d", snap.sevenDayUtilization, snap.sevenDayResetIn)
+            if let sonnet = snap.sevenDaySonnetUtilization {
+                statCard("Sonnet · 7d", sonnet, nil)
+            }
+        }
+
+        Divider()
+
+        historySection(shown: shown, longSeriesLabel: "7d")
+
+        // Plan-fit nudge [#28] — only when there's enough signal to say something.
+        // Always the last 7 days, whatever the chart is showing: plan fit is a
+        // question about current pressure, and an all-time peak would pin it to
+        // the worst week of the year forever.
+        if let rec = planRecommendation(samples: history.recent(days: 7, now: now),
+                                        overageEnabled: snap.extraUsageEnabled,
+                                        overageUsedCents: snap.extraUsageUsedCents,
+                                        now: now) {
+            Divider()
+            Text("Plan fit").font(.system(size: 13, weight: .semibold))
+            planFitCard(rec)
+        }
+    }
+
+    @ViewBuilder
+    private func fallbackUsageBody(for provider: ProviderID) -> some View {
+        let snap = providerManager.snapshot(for: provider)
+        let now = Date()
+        let shown = range.days.map { fallbackHistory.recent(for: provider, days: $0, now: now) }
+            ?? fallbackHistory.samples(for: provider)
+        let longTitle = snap.sevenDay?.label == "Month" ? "Monthly · 30d" : "Weekly · 7d"
+        let longSeries = snap.sevenDay?.label == "Month" ? "30d" : "7d"
+
+        HStack(spacing: 12) {
+            if let five = snap.fiveHour, five.utilization > 0 || snap.sevenDay == nil {
+                let reset = five.resetAt.map { formatTimeRemaining(until: $0, from: now) } ?? five.resetIn
+                statCard("Session · 5h", five.utilization, reset)
+            }
+            if let week = snap.sevenDay {
+                let reset = week.resetAt.map { formatTimeRemaining(until: $0, from: now) } ?? week.resetIn
+                statCard(longTitle, week.utilization, reset)
+            }
+            if let secondary = snap.secondaryBucket {
+                statCard(secondary.label, secondary.utilization, nil)
+            }
+        }
+
+        Divider()
+
+        historySection(shown: shown, longSeriesLabel: longSeries)
+    }
+
+    @ViewBuilder
+    private func historySection(shown: [HistorySample], longSeriesLabel: String) -> some View {
+        HStack {
+            Text("Utilization history").font(.system(size: 13, weight: .semibold))
+            Spacer()
+            Picker("", selection: $range) {
+                ForEach(Range.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 200)
+        }
+        if shown.count >= 2 {
+            Chart {
+                ForEach(shown, id: \.t) { s in
+                    LineMark(x: .value("Time", s.t), y: .value("%", s.h5))
+                        .foregroundStyle(by: .value("Window", "5h"))
+                }
+                ForEach(shown, id: \.t) { s in
+                    LineMark(x: .value("Time", s.t), y: .value("%", s.h7))
+                        .foregroundStyle(by: .value("Window", longSeriesLabel))
+                }
+            }
+            .chartYScale(domain: 0...100)
+            .chartForegroundStyleScale(["5h": Color.orange, longSeriesLabel: Color.blue])
+            .frame(height: 200)
+        } else {
+            collecting
         }
     }
 

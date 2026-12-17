@@ -9,6 +9,7 @@ struct SettingsView: View {
     @ObservedObject private var updates = UpdateController.shared
     @ObservedObject private var geminiService = GeminiUsageService.shared
     @ObservedObject private var codexService = CodexUsageService.shared
+    @ObservedObject private var customService = CustomScriptUsageService.shared
     @ObservedObject private var providerManager = ProviderManager.shared
 
     // Browser-OAuth sign-in: the code the user pastes back from the callback page.
@@ -39,6 +40,9 @@ struct SettingsView: View {
     @State private var geminiFallbackEnabled: Bool = false
     @State private var geminiAutoEnable: Bool = true
     @State private var geminiAutoEnableThreshold: Int = 99
+    @State private var customFallbackScriptPath: String = ""
+    @State private var customFallbackName: String = "Custom"
+    @State private var includeFallbackActivity: Bool = true
 
     @State private var launchAtLogin: Bool = false
     @State private var launchAtLoginError: String? = nil
@@ -309,6 +313,32 @@ struct SettingsView: View {
             .padding(.vertical, 8)
 
             if secondaryFallbackSlot != .none {
+                if secondaryFallbackSlot == .custom || tertiaryFallbackSlot == .custom {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            TextField("Name (e.g. Cursor)", text: $customFallbackName)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 11))
+                                .frame(width: 120)
+                                .onChange(of: customFallbackName) { settingsManager.setCustomFallbackName($0) }
+                            TextField("Path to executable script", text: $customFallbackScriptPath)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 11))
+                                .onChange(of: customFallbackScriptPath) {
+                                    settingsManager.setCustomFallbackScriptPath($0)
+                                    providerManager.syncWithSettings()
+                                }
+                            HoverButton(title: "Choose…") { chooseCustomScript() }
+                        }
+                        Text("Executable must print JSON: {\"name\":\"Cursor\",\"five_hour\":{\"utilization\":32},\"seven_day\":{\"utilization\":45}}")
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.leading, 38)
+                    .padding(.bottom, 8)
+                }
+
                 HStack(spacing: 14) {
                     rowIcon("2.circle", color: providerManager.tertiaryAutoActivated ? .accentColor : .secondary)
                     VStack(alignment: .leading, spacing: 2) {
@@ -337,6 +367,32 @@ struct SettingsView: View {
                     .frame(width: 155)
                 }
                 .padding(.vertical, 8)
+
+                if secondaryFallbackSlot == .custom || tertiaryFallbackSlot == .custom {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            TextField("Name (e.g. Cursor)", text: $customFallbackName)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 11))
+                                .frame(width: 120)
+                                .onChange(of: customFallbackName) { settingsManager.setCustomFallbackName($0) }
+                            TextField("Path to executable script", text: $customFallbackScriptPath)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 11))
+                                .onChange(of: customFallbackScriptPath) {
+                                    settingsManager.setCustomFallbackScriptPath($0)
+                                    providerManager.syncWithSettings()
+                                }
+                            HoverButton(title: "Choose…") { chooseCustomScript() }
+                        }
+                        Text("Executable must print JSON: {\"name\":\"Cursor\",\"five_hour\":{\"utilization\":32},\"seven_day\":{\"utilization\":45}}")
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.leading, 38)
+                    .padding(.bottom, 8)
+                }
 
                 HStack(spacing: 14) {
                     rowIcon("sparkles", color: providerManager.isFallbackActive ? .accentColor : .secondary)
@@ -383,6 +439,13 @@ struct SettingsView: View {
                     ) { settingsManager.setGeminiAutoEnableThreshold($0) }
                 }
 
+                toggleRow(
+                    icon: "flame",
+                    title: "Include fallback logs in activity & streak",
+                    description: "Fold local Antigravity and Codex transcripts into Today's tokens, streak, heatmap, and cost charts.",
+                    isOn: $includeFallbackActivity
+                ) { settingsManager.setIncludeFallbackActivity($0) }
+
                 ForEach(providerManager.activeFallbacks) { provider in
                     HStack(spacing: 8) {
                         Text(liveSummary(for: provider))
@@ -425,14 +488,34 @@ struct SettingsView: View {
                 return "Codex CLI found (\(path))."
             }
             return "Codex CLI (codex) not found — install codex and run `codex login`."
+        case .custom:
+            if let path = customService.resolvedPath {
+                return customService.isScriptAvailable
+                    ? "Executable script ready (\(path))."
+                    : "Not executable (\(path)) — run `chmod +x`."
+            }
+            return "Choose an executable script below that outputs quota JSON."
         case .claude:
             return emptyHint
         }
     }
 
+    private func chooseCustomScript() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.prompt = "Choose Script"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        customFallbackScriptPath = prettyPath(url)
+        settingsManager.setCustomFallbackScriptPath(customFallbackScriptPath)
+        providerManager.syncWithSettings()
+    }
+
     private func liveSummary(for provider: ProviderID) -> String {
+        let label = providerManager.displayName(for: provider)
         if let error = providerManager.error(for: provider) {
-            return "\(provider.displayName): \(error)"
+            return "\(label): \(error)"
         }
         if providerManager.hasLoaded(provider) {
             let s = providerManager.snapshot(for: provider)
@@ -445,11 +528,11 @@ struct SettingsView: View {
                 parts.append("\(tag) \(w.utilization)%")
             }
             let plan = s.planLabel.map { " (\($0))" } ?? ""
-            return "\(provider.displayName)\(plan): " + parts.joined(separator: " · ")
+            return "\(label)\(plan): " + parts.joined(separator: " · ")
         }
         return providerManager.isLoading(provider)
-            ? "Checking \(provider.displayName) quota…"
-            : "Waiting for first \(provider.displayName) reading…"
+            ? "Checking \(label) quota…"
+            : "Waiting for first \(label) reading…"
     }
 
     private func toggleRow(icon: String, title: String, description: String,
@@ -810,6 +893,9 @@ struct SettingsView: View {
         geminiFallbackEnabled = settingsManager.settings.geminiFallbackEnabled
         geminiAutoEnable = settingsManager.settings.geminiAutoEnable
         geminiAutoEnableThreshold = settingsManager.settings.geminiAutoEnableThreshold
+        customFallbackScriptPath = settingsManager.settings.customFallbackScriptPath
+        customFallbackName = settingsManager.settings.customFallbackName
+        includeFallbackActivity = settingsManager.settings.includeFallbackActivity
         launchAtLogin = settingsManager.isLaunchAtLoginEnabled
     }
 
