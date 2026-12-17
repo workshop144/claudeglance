@@ -45,6 +45,16 @@ struct AppSettings: Codable {
     // [22] How often to poll the OAuth usage endpoint, in minutes (1–30).
     var usageRefreshMinutes: Int = 5
 
+    // Fallback provider (Gemini via Antigravity CLI). Off by default so the
+    // Claude-only experience is unchanged until opted in or auto-prepared.
+    var geminiFallbackEnabled: Bool = false
+    // Automatically enable Gemini fallback in prep when Claude reaches
+    // `geminiAutoEnableThreshold`% on 5h or weekly (only when `agy` is installed).
+    var geminiAutoEnable: Bool = true
+    var geminiAutoEnableThreshold: Int = 99
+    // Currently viewed provider in the menu bar and dropdown menu.
+    var activeProvider: ProviderID = .claude
+
     var isConfigured: Bool { true }
 
     init() {}
@@ -73,6 +83,12 @@ struct AppSettings: Codable {
         showRemaining = try c.decodeIfPresent(Bool.self, forKey: .showRemaining) ?? false
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? true
         usageRefreshMinutes = try c.decodeIfPresent(Int.self, forKey: .usageRefreshMinutes) ?? 5
+        geminiFallbackEnabled = try c.decodeIfPresent(Bool.self, forKey: .geminiFallbackEnabled) ?? false
+        geminiAutoEnable = try c.decodeIfPresent(Bool.self, forKey: .geminiAutoEnable) ?? true
+        geminiAutoEnableThreshold = clampedFallbackThreshold(
+            try c.decodeIfPresent(Int.self, forKey: .geminiAutoEnableThreshold) ?? 99
+        )
+        activeProvider = try c.decodeIfPresent(ProviderID.self, forKey: .activeProvider) ?? .claude
     }
 }
 

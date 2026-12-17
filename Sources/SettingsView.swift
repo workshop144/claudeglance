@@ -7,6 +7,8 @@ struct SettingsView: View {
     @ObservedObject var usageService: UsageService
     @ObservedObject private var auth = OAuthLoginService.shared
     @ObservedObject private var updates = UpdateController.shared
+    @ObservedObject private var geminiService = GeminiUsageService.shared
+    @ObservedObject private var providerManager = ProviderManager.shared
 
     // Browser-OAuth sign-in: the code the user pastes back from the callback page.
     @State private var pastedCode: String = ""
@@ -31,6 +33,9 @@ struct SettingsView: View {
     @State private var showRemaining: Bool = false
     @State private var showMenuBarIcon: Bool = true
     @State private var usageRefreshMinutes: Int = 5
+    @State private var geminiFallbackEnabled: Bool = false
+    @State private var geminiAutoEnable: Bool = true
+    @State private var geminiAutoEnableThreshold: Int = 99
 
     @State private var launchAtLogin: Bool = false
     @State private var launchAtLoginError: String? = nil
@@ -51,6 +56,8 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     authRow
+                    rowDivider
+                    fallbackSection
                     rowDivider
 
                     // The binding's setter performs the register/unregister so
@@ -263,6 +270,96 @@ struct SettingsView: View {
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         pastedCode = ""
         Task { await auth.completeLogin(pastedInput: input) }
+    }
+
+    // MARK: - Fallback provider (Gemini via Antigravity CLI)
+
+    private var fallbackSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 14) {
+                rowIcon("sparkles", color: providerManager.isFallbackActive ? .accentColor : .secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Gemini fallback (Antigravity)")
+                        .font(.system(size: 13, weight: .medium))
+                    Text(geminiSubtitle)
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { geminiFallbackEnabled || providerManager.geminiAutoActivated },
+                    set: { newValue in
+                        geminiFallbackEnabled = newValue
+                        providerManager.setGeminiManualEnabled(
+                            newValue,
+                            claudeUsage: usageService.currentUsage,
+                            claudeLoaded: usageService.hasLoaded
+                        )
+                    }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+            }
+            .padding(.vertical, 8)
+
+            toggleRow(
+                icon: "bolt.badge.automatic",
+                title: "Auto-enable at \(geminiAutoEnableThreshold)% Claude usage",
+                description: "Turn Gemini on automatically in prep when Claude reaches \(geminiAutoEnableThreshold)% on 5h or weekly, and stand down after Claude resets.",
+                isOn: $geminiAutoEnable
+            ) { settingsManager.setGeminiAutoEnable($0) }
+
+            if geminiAutoEnable {
+                stepperRow(
+                    icon: "gauge.with.needle",
+                    title: "Auto-enable threshold",
+                    description: "Prepare Gemini once Claude hits \(geminiAutoEnableThreshold)% (80–100%).",
+                    value: $geminiAutoEnableThreshold,
+                    range: 80...100
+                ) { settingsManager.setGeminiAutoEnableThreshold($0) }
+            }
+
+            if providerManager.isFallbackActive {
+                HStack(spacing: 8) {
+                    Text(geminiLiveSummary)
+                        .font(.system(size: 11))
+                        .foregroundColor(geminiService.error != nil ? .orange : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    HoverButton(title: geminiService.isLoading ? "Checking…" : "Check now") {
+                        geminiService.fetchUsage(manual: true)
+                    }
+                }
+                .padding(.leading, 38)
+                .padding(.bottom, 6)
+            }
+        }
+    }
+
+    private var geminiSubtitle: String {
+        if providerManager.geminiAutoActivated && !geminiFallbackEnabled {
+            return "Auto-enabled because Claude is near its limit. Toggle off to dismiss until Claude resets."
+        }
+        if let path = geminiService.detectedCLIPath {
+            return "Off by default. Reads quota via Antigravity CLI (\(path))."
+        }
+        return "Antigravity CLI (agy) not found. Install agy and run `agy login` to track Gemini quota."
+    }
+
+    private var geminiLiveSummary: String {
+        if let error = geminiService.error {
+            return error
+        }
+        if geminiService.hasLoaded {
+            let s = geminiService.currentSnapshot
+            var parts: [String] = []
+            if let f = s.fiveHour { parts.append("5h \(f.utilization)%") }
+            if let w = s.sevenDay { parts.append("7d \(w.utilization)%") }
+            return "Gemini ready: " + parts.joined(separator: " · ")
+        }
+        return geminiService.isLoading ? "Checking Gemini quota…" : "Waiting for first Gemini reading…"
     }
 
     private func toggleRow(icon: String, title: String, description: String,
@@ -618,6 +715,9 @@ struct SettingsView: View {
         showRemaining = settingsManager.settings.showRemaining
         showMenuBarIcon = settingsManager.settings.showMenuBarIcon
         usageRefreshMinutes = settingsManager.settings.usageRefreshMinutes
+        geminiFallbackEnabled = settingsManager.settings.geminiFallbackEnabled
+        geminiAutoEnable = settingsManager.settings.geminiAutoEnable
+        geminiAutoEnableThreshold = settingsManager.settings.geminiAutoEnableThreshold
         launchAtLogin = settingsManager.isLaunchAtLoginEnabled
     }
 
@@ -635,6 +735,7 @@ struct SettingsView: View {
 
     private func resetToDefaults() {
         settingsManager.resetToDefaults()
+        providerManager.resetAutoState()
         loadSettings()
     }
 }

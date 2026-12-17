@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-11-11 by Claude: first live Sparkle update (1.9.0 to 1.9.1) worked with no Keychain prompt. Security sweep leftovers (release main-gate and `release` environment, L5; expiring scope fallback, L3; quoted statusline command, L9; Sparkle path read) are merged but unreleased: they ship in the next version.
+Last updated: 2026-12-16 on `develop`: added multi-provider abstraction (`UsageProvider.swift`) and Gemini fallback tracking via Antigravity CLI (`agy usage --json` in `GeminiUsageService.swift`), with an in-menu pill switcher, quiet Gemini menu-bar badge, Settings controls (off by default), and automatic fallback preparation when Claude reaches 99-100% on 5h or weekly (standing down when Claude resets). Stays on `develop`; `main` is untouched.
 
 ## Phases (release lines)
 
