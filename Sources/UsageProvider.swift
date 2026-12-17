@@ -31,7 +31,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
     var menuBarBadge: String? {
         switch self {
         case .claude: return nil
-        case .gemini: return "G"
+        case .gemini: return "Gemini"
         }
     }
 
@@ -96,6 +96,23 @@ struct ProviderSnapshot: Equatable {
     /// weekly caps are what drive multi-day fallback switching; falls back to 5h).
     var pillUtilization: Int? {
         sevenDay?.utilization ?? fiveHour?.utilization
+    }
+
+    /// Single concise utilization percentage for the inline menu-bar fallback
+    /// readout (e.g. "100% · Gemini 14%"), honoring which windows the user chose
+    /// to show in their menu bar.
+    func inlineUtilization(showFiveHour: Bool, showSevenDay: Bool) -> Int? {
+        switch (showFiveHour, showSevenDay) {
+        case (true, false):
+            return fiveHour?.utilization ?? sevenDay?.utilization
+        case (false, true):
+            return sevenDay?.utilization ?? fiveHour?.utilization
+        case (true, true), (false, false):
+            if let f = fiveHour?.utilization, let w = sevenDay?.utilization {
+                return max(f, w)
+            }
+            return sevenDay?.utilization ?? fiveHour?.utilization
+        }
     }
 
     static func placeholder(for provider: ProviderID) -> ProviderSnapshot {
@@ -236,6 +253,26 @@ struct FallbackTracker: Equatable {
 /// Clamp the auto-fallback trigger threshold to a sensible 80–100% range.
 func clampedFallbackThreshold(_ threshold: Int) -> Int {
     min(100, max(80, threshold))
+}
+
+/// Formats the compact inline fallback value shown in the menu bar alongside
+/// Claude when Gemini is active (e.g. "14%", "–%" while loading, or "!" on error).
+func inlineFallbackValueText(
+    snapshot: ProviderSnapshot,
+    hasLoaded: Bool,
+    hasError: Bool,
+    showFiveHour: Bool,
+    showSevenDay: Bool,
+    showRemaining: Bool
+) -> String {
+    guard hasLoaded else {
+        return hasError ? "!" : "–%"
+    }
+    guard let util = snapshot.inlineUtilization(showFiveHour: showFiveHour, showSevenDay: showSevenDay) else {
+        return "–%"
+    }
+    let shown = displayedUsagePercent(utilization: util, showRemaining: showRemaining)
+    return "\(shown)%"
 }
 
 /// Active provider resolution: never leaves the user stranded on a disabled

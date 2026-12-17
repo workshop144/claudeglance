@@ -1251,6 +1251,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 string: segments.joined(separator: " · "),
                 attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
         }
+        // When Gemini fallback is active (auto-prepared at Claude's limit or
+        // manually enabled), surface its live headline % right in the menu bar
+        // alongside Claude (e.g. "100% · Gemini 14%").
+        if providerManager.isFallbackActive {
+            let valueText = inlineFallbackValueText(
+                snapshot: geminiService.currentSnapshot,
+                hasLoaded: geminiService.hasLoaded,
+                hasError: geminiService.error != nil,
+                showFiveHour: settings.showFiveHour,
+                showSevenDay: settings.showSevenDay,
+                showRemaining: settings.showRemaining
+            )
+            let sep = title.length > 0 ? " · " : ""
+            title.append(NSAttributedString(
+                string: "\(sep)Gemini ",
+                attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
+            title.append(NSAttributedString(
+                string: valueText,
+                attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+            if button.toolTip == nil, let geminiErr = geminiService.error {
+                button.toolTip = geminiErr
+            }
+        }
         if settings.showHealth {
             let prefix = title.length > 0 ? " " : ""
             title.append(NSAttributedString(
@@ -1348,12 +1371,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        let badgeFont = NSFont.systemFont(ofSize: 10, weight: .semibold)
         let title = NSMutableAttributedString()
         if let badge = ProviderID.gemini.menuBarBadge {
             title.append(NSAttributedString(
                 string: segments.isEmpty ? badge : "\(badge) ",
-                attributes: [.font: badgeFont, .foregroundColor: NSColor.secondaryLabelColor]))
+                attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
         }
         if !segments.isEmpty {
             title.append(NSAttributedString(
@@ -1393,7 +1415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 let fallbackPct = pct(snapshot.sevenDay?.utilization ?? snapshot.fiveHour?.utilization)
                 button.attributedTitle = NSAttributedString(
-                    string: "G \(fallbackPct)",
+                    string: "Gemini \(fallbackPct)",
                     attributes: [.font: font, .foregroundColor: NSColor.labelColor])
             }
             return

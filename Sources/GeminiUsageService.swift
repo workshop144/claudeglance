@@ -366,8 +366,8 @@ final class GeminiUsageService: ObservableObject {
                             to: self.fiveHourSamples
                         )
                     }
-                    self.currentSnapshot = snapshot
                     self.hasLoaded = true
+                    self.currentSnapshot = snapshot
                     self.error = nil
                     self.isLoading = false
                     self.scheduleTimer(interval: self.normalInterval)

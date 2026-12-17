@@ -453,4 +453,50 @@ final class ProviderSettingsAndClipboardTests: XCTestCase {
         let text = providerUsageClipboardText(snapshot, now: now, calendar: cal, locale: en)
         XCTAssertEqual(text, "Gemini usage: 5h 13% (resets 3:00 PM) · 7d 12% (resets Thu 12:00 PM) · 3P models 8%")
     }
+
+    func testInlineFallbackMenuBarTextHonorsWindowAndRemainingPreferences() {
+        let now = Date()
+        let snapshot = ProviderSnapshot(
+            provider: .gemini,
+            fiveHour: ProviderWindow(utilization: 14, resetAt: nil, resetIn: nil),
+            sevenDay: ProviderWindow(utilization: 12, resetAt: nil, resetIn: nil),
+            secondaryBucket: nil,
+            lastUpdated: now
+        )
+        // Weekly-only menu bar (like Claude Ultra) shows Gemini's weekly %.
+        XCTAssertEqual(
+            inlineFallbackValueText(snapshot: snapshot, hasLoaded: true, hasError: false,
+                                    showFiveHour: false, showSevenDay: true, showRemaining: false),
+            "12%"
+        )
+        // 5h-only shows 5h %.
+        XCTAssertEqual(
+            inlineFallbackValueText(snapshot: snapshot, hasLoaded: true, hasError: false,
+                                    showFiveHour: true, showSevenDay: false, showRemaining: false),
+            "14%"
+        )
+        // Both enabled shows the tighter (higher) window %.
+        XCTAssertEqual(
+            inlineFallbackValueText(snapshot: snapshot, hasLoaded: true, hasError: false,
+                                    showFiveHour: true, showSevenDay: true, showRemaining: false),
+            "14%"
+        )
+        // Remaining mode flips to headroom.
+        XCTAssertEqual(
+            inlineFallbackValueText(snapshot: snapshot, hasLoaded: true, hasError: false,
+                                    showFiveHour: false, showSevenDay: true, showRemaining: true),
+            "88%"
+        )
+        // Loading and error states stay explicit instead of showing 0%.
+        XCTAssertEqual(
+            inlineFallbackValueText(snapshot: .placeholder(for: .gemini), hasLoaded: false, hasError: false,
+                                    showFiveHour: false, showSevenDay: true, showRemaining: false),
+            "–%"
+        )
+        XCTAssertEqual(
+            inlineFallbackValueText(snapshot: .placeholder(for: .gemini), hasLoaded: false, hasError: true,
+                                    showFiveHour: false, showSevenDay: true, showRemaining: false),
+            "!"
+        )
+    }
 }
