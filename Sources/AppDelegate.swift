@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let usageService = UsageService.shared
     private let geminiService = GeminiUsageService.shared
     private let codexService = CodexUsageService.shared
+    private let customService = CustomScriptUsageService.shared
     private let providerManager = ProviderManager.shared
     private let statusService = StatusService.shared
     private let metricsService = MetricsService.shared
@@ -34,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Last `contextService.isNeeded()` seen by settingsDidChange, so a context row
     /// turned back on refreshes at once instead of showing a paused scan's data.
     private var contextWasNeeded = false
+    private var lastIncludeFallbackActivity = true
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Under XCTest the app is launched only as a test host. Skip all UI /
@@ -108,6 +110,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] _ in self?.updateStatusItemAppearance() }
             .store(in: &cancellables)
 
+        customService.$currentSnapshot
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let event = self.providerManager.evaluateSecondaryUsage(.custom)
+                self.handleFallbackTransition(event)
+                self.updateStatusItemAppearance()
+            }
+            .store(in: &cancellables)
+
+        customService.$error
+            .combineLatest(customService.$hasLoaded, customService.$reportedName)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateStatusItemAppearance() }
+            .store(in: &cancellables)
+
         providerManager.$activeProvider
             .combineLatest(providerManager.$secondaryAutoActivated, providerManager.$tertiaryAutoActivated)
             .receive(on: RunLoop.main)
@@ -164,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         usageService.stopPolling()
         geminiService.stopPolling()
         codexService.stopPolling()
+        customService.stopPolling()
         statusService.stopPolling()
         metricsService.stopPolling()
         contextService.stopPolling()
@@ -201,7 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch providerManager.activeProvider {
         case .claude:
             populateClaudeMenu(menu)
-        case .gemini, .codex:
+        case .gemini, .codex, .custom:
             populateFallbackMenu(menu, provider: providerManager.activeProvider)
         }
     }
@@ -396,10 +415,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let loaded = providerManager.hasLoaded(provider)
         let providerError = providerManager.error(for: provider)
         let loading = providerManager.isLoading(provider)
+        let shortName = providerManager.displayName(for: provider)
 
-        var header = provider.fullDisplayName
+        var header = providerManager.fullDisplayName(for: provider)
         if let plan = snapshot.planLabel {
-            header = "\(provider.displayName) (\(plan))"
+            header = "\(shortName) (\(plan))"
         }
         if providerManager.isAutoActivated(provider) {
             header += " · auto"
@@ -412,46 +432,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         if !loaded && providerError == nil {
-            menu.addItem(secondaryItem(loading ? "Loading \(provider.displayName) usage…" : "\(provider.displayName) usage not loaded yet"))
+            menu.addItem(secondaryItem(loading ? "Loading \(shortName) usage…" : "\(shortName) usage not loaded yet"))
         }
 
         if loaded {
             if let fiveHour = snapshot.fiveHour,
                fiveHour.utilization > 0 || snapshot.sevenDay == nil {
-                menu.addItem(readonlyItem(usageLabel("5hr", fiveHour.utilization),
+                menu.addItem(linkInfoItem(title: usageLabel("5hr", fiveHour.utilization),
                                           symbol: usageSymbolName(for: fiveHour.utilization),
-                                          symbolColor: .secondaryLabelColor))
+                                          tab: .usage, usageProvider: provider))
                 if let resetAt = fiveHour.resetAt {
-                    menu.addItem(secondaryItem("Resets in: \(formatTimeRemaining(until: resetAt))"))
+                    menu.addItem(linkSecondaryItem("Resets in: \(formatTimeRemaining(until: resetAt))", tab: .usage, usageProvider: provider))
                 } else if let resetIn = fiveHour.resetIn {
-                    menu.addItem(secondaryItem("Resets in: \(resetIn)"))
+                    menu.addItem(linkSecondaryItem("Resets in: \(resetIn)", tab: .usage, usageProvider: provider))
                 }
                 if let burn = providerManager.fiveHourBurn(for: provider), let secs = burn.secondsToLimit {
                     let now = Date()
                     if burn.hitsLimitBeforeReset(resetAt: fiveHour.resetAt, now: now) {
-                        menu.addItem(secondaryItem("On pace for 100% by \(formatClockTime(now.addingTimeInterval(secs)))"))
+                        menu.addItem(linkSecondaryItem("On pace for 100% by \(formatClockTime(now.addingTimeInterval(secs)))", tab: .usage, usageProvider: provider))
                     } else if burn.percentPerHour >= 1 {
-                        menu.addItem(secondaryItem("Using ~\(Int(burn.percentPerHour.rounded()))%/hr"))
+                        menu.addItem(linkSecondaryItem("Using ~\(Int(burn.percentPerHour.rounded()))%/hr", tab: .usage, usageProvider: provider))
                     }
+                }
+                let trend = FallbackHistoryStore.shared.fiveHourTrend(for: provider)
+                if trend.count >= 2 {
+                    menu.addItem(linkSecondaryItem("Trend: \(sparkline(trend, maxValue: 100))", tab: .usage, usageProvider: provider))
                 }
             }
 
             if let sevenDay = snapshot.sevenDay {
                 let longLabel = sevenDay.label ?? "Week"
-                menu.addItem(readonlyItem(usageLabel(longLabel, sevenDay.utilization),
-                                          symbol: "calendar",
-                                          symbolColor: .secondaryLabelColor))
+                menu.addItem(linkInfoItem(title: usageLabel(longLabel, sevenDay.utilization),
+                                          symbol: "calendar", tab: .usage, usageProvider: provider))
                 if let resetAt = sevenDay.resetAt {
-                    menu.addItem(secondaryItem("Resets in: \(formatTimeRemaining(until: resetAt))"))
+                    menu.addItem(linkSecondaryItem("Resets in: \(formatTimeRemaining(until: resetAt))", tab: .usage, usageProvider: provider))
                 } else if let resetIn = sevenDay.resetIn {
-                    menu.addItem(secondaryItem("Resets in: \(resetIn)"))
+                    menu.addItem(linkSecondaryItem("Resets in: \(resetIn)", tab: .usage, usageProvider: provider))
                 }
             }
 
             if let secondary = snapshot.secondaryBucket {
-                menu.addItem(readonlyItem(usageLabel(secondary.label, secondary.utilization),
-                                          symbol: "cpu",
-                                          symbolColor: .secondaryLabelColor))
+                menu.addItem(linkInfoItem(title: usageLabel(secondary.label, secondary.utilization),
+                                          symbol: "cpu", tab: .usage, usageProvider: provider))
             }
         }
 
@@ -466,6 +488,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
 
+        menu.addItem(actionItem(title: "Dashboard", symbol: "chart.bar",
+                                action: #selector(openFallbackDashboard)))
         if loaded {
             menu.addItem(actionItem(title: "Copy usage", symbol: "doc.on.doc",
                                     action: #selector(copyUsage)))
@@ -551,13 +575,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let pct = displayedUsagePercent(utilization: usageService.currentUsage.sevenDayUtilization,
                                             showRemaining: remaining)
             return "Claude · \(pct)%"
-        case .gemini, .codex:
+        case .gemini, .codex, .custom:
+            let label = providerManager.displayName(for: provider)
             guard providerManager.hasLoaded(provider),
                   let util = providerManager.snapshot(for: provider).pillUtilization else {
-                return provider.displayName
+                return label
             }
             let pct = displayedUsagePercent(utilization: util, showRemaining: remaining)
-            return "\(provider.displayName) · \(pct)%"
+            return "\(label) · \(pct)%"
         }
     }
 
@@ -763,24 +788,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         override func mouseExited(with event: NSEvent) { label.font = baseFont }
     }
 
-    private func linkItem(symbol: String?, title: String, font: NSFont, tab: DashboardTab) -> NSMenuItem {
+    private func linkItem(symbol: String?, title: String, font: NSFont, tab: DashboardTab, usageProvider: ProviderID = .claude) -> NSMenuItem {
         let item = NSMenuItem()
         item.isEnabled = true
         let row = LinkRowView(image: symbol.flatMap { menuSymbol($0) },
                               text: title, font: font, symbolColor: .secondaryLabelColor)
-        row.onClick = { [weak self] in self?.showDashboard(tab) }
+        row.onClick = { [weak self] in self?.showDashboard(tab, usageProvider: usageProvider) }
         item.view = row
         return item
     }
 
     /// Header-weight deep-link row (e.g. "5hr: 12%").
-    private func linkInfoItem(title: String, symbol: String, tab: DashboardTab) -> NSMenuItem {
-        linkItem(symbol: symbol, title: title, font: .menuFont(ofSize: 0), tab: tab)
+    private func linkInfoItem(title: String, symbol: String, tab: DashboardTab, usageProvider: ProviderID = .claude) -> NSMenuItem {
+        linkItem(symbol: symbol, title: title, font: .menuFont(ofSize: 0), tab: tab, usageProvider: usageProvider)
     }
 
     /// Detail-weight deep-link row (e.g. "Resets in: 2h 19m").
-    private func linkSecondaryItem(_ text: String, tab: DashboardTab) -> NSMenuItem {
-        linkItem(symbol: nil, title: text, font: .systemFont(ofSize: 11), tab: tab)
+    private func linkSecondaryItem(_ text: String, tab: DashboardTab, usageProvider: ProviderID = .claude) -> NSMenuItem {
+        linkItem(symbol: nil, title: text, font: .systemFont(ofSize: 11), tab: tab, usageProvider: usageProvider)
     }
 
     /// A clickable menu-row view that opens a URL without the standard blue menu
@@ -962,6 +987,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         contextService.startPolling()
         contextWasNeeded = contextService.isNeeded()
+        lastIncludeFallbackActivity = settingsManager.settings.includeFallbackActivity
 
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             self?.checkForNotifications()
@@ -978,6 +1004,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openDashboard() {
         showDashboard(.activity)
+    }
+
+    @objc private func openFallbackDashboard() {
+        showDashboard(.usage, usageProvider: providerManager.activeProvider)
     }
 
     /// Build the current month's Wrapped stats and open the share window [#26].
@@ -1005,8 +1035,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Open (or focus) the single dashboard window on a specific tab — the
     /// deep-link entry point menu rows call.
-    func showDashboard(_ tab: DashboardTab) {
+    func showDashboard(_ tab: DashboardTab, usageProvider: ProviderID = .claude) {
         dashboardModel.selectedTab = tab
+        if tab == .usage {
+            dashboardModel.selectedUsageProvider = usageProvider
+        }
         if dashboardWindow == nil {
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
@@ -1062,8 +1095,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             text = usageClipboardText(fiveHour: s.fiveHourUtilization, sevenDay: s.sevenDayUtilization,
                                       sonnet: s.sevenDaySonnetUtilization,
                                       fiveHourResetAt: s.fiveHourResetAt, sevenDayResetAt: s.sevenDayResetAt)
-        case .gemini, .codex:
-            text = providerUsageClipboardText(providerManager.snapshot(for: providerManager.activeProvider))
+        case .gemini, .codex, .custom:
+            let p = providerManager.activeProvider
+            text = providerUsageClipboardText(providerManager.snapshot(for: p),
+                                              displayName: providerManager.displayName(for: p))
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -1197,6 +1232,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let contextNeeded = contextService.isNeeded()
         if contextNeeded && !contextWasNeeded { contextService.refresh() }
         contextWasNeeded = contextNeeded
+
+        let includeFallback = settingsManager.settings.includeFallbackActivity
+        if includeFallback != lastIncludeFallbackActivity {
+            lastIncludeFallbackActivity = includeFallback
+            metricsService.refresh()
+        }
     }
 
     private func handleFallbackTransition(_ event: (upstream: ProviderID, provider: ProviderID, transition: FallbackTransition)?) {
@@ -1285,6 +1326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             fallbackActive: inlineFallback != nil
         )
         if collapsedClaude, let fb = inlineFallback {
+            let fbName = providerManager.displayName(for: fb)
             let valueText = inlineFallbackValueText(
                 snapshot: providerManager.snapshot(for: fb),
                 hasLoaded: providerManager.hasLoaded(fb),
@@ -1292,13 +1334,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 showRemaining: settings.showRemaining
             )
             title.append(NSAttributedString(
-                string: "\u{00D8} \u{2192}\(fb.displayName) ",
+                string: "\u{00D8} \u{2192}\(fbName) ",
                 attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
             title.append(NSAttributedString(
                 string: valueText,
                 attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
-            if button.toolTip == nil, let fbErr = providerManager.error(for: fb) {
-                button.toolTip = fbErr
+            if button.toolTip == nil {
+                if let fbErr = providerManager.error(for: fb) {
+                    button.toolTip = fbErr
+                } else {
+                    button.toolTip = cappedClaudeTooltip(
+                        claudeFiveHour: snapshot.fiveHourUtilization,
+                        claudeSevenDay: snapshot.sevenDayUtilization,
+                        fiveHourResetAt: snapshot.fiveHourResetAt,
+                        sevenDayResetAt: snapshot.sevenDayResetAt,
+                        fallbackLabel: fbName
+                    )
+                }
             }
         } else {
             if !segments.isEmpty {
@@ -1309,6 +1361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // When a fallback is active (auto-prepared at 99% or manually
             // enabled), surface its live readout right alongside Claude.
             if let fb = inlineFallback {
+                let fbName = providerManager.displayName(for: fb)
                 let valueText = inlineFallbackValueText(
                     snapshot: providerManager.snapshot(for: fb),
                     hasLoaded: providerManager.hasLoaded(fb),
@@ -1317,7 +1370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 )
                 let sep = title.length > 0 ? " \u{2192}" : ""
                 title.append(NSAttributedString(
-                    string: "\(sep)\(fb.displayName) ",
+                    string: "\(sep)\(fbName) ",
                     attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
                 title.append(NSAttributedString(
                     string: valueText,
@@ -1407,8 +1460,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let snapshot = providerManager.snapshot(for: provider)
         let loaded = providerManager.hasLoaded(provider)
         let providerError = providerManager.error(for: provider)
+        let displayName = providerManager.displayName(for: provider)
         button.appearsDisabled = !loaded || isStale(lastUpdated: snapshot.lastUpdated)
-        button.toolTip = providerError ?? "\(provider.fullDisplayName) quota"
+        if let providerError {
+            button.toolTip = providerError
+        } else if usageService.hasLoaded && max(usageService.currentUsage.fiveHourUtilization, usageService.currentUsage.sevenDayUtilization) >= 100 {
+            let c = usageService.currentUsage
+            button.toolTip = cappedClaudeTooltip(
+                claudeFiveHour: c.fiveHourUtilization,
+                claudeSevenDay: c.sevenDayUtilization,
+                fiveHourResetAt: c.fiveHourResetAt,
+                sevenDayResetAt: c.sevenDayResetAt,
+                fallbackLabel: providerManager.fullDisplayName(for: provider)
+            )
+        } else {
+            button.toolTip = "\(providerManager.fullDisplayName(for: provider)) quota"
+        }
 
         var segments: [String] = []
         let primaryText = inlineFallbackValueText(
@@ -1424,11 +1491,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         let title = NSMutableAttributedString()
-        if let badge = provider.menuBarBadge {
-            title.append(NSAttributedString(
-                string: segments.isEmpty ? badge : "\(badge) ",
-                attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
-        }
+        title.append(NSAttributedString(
+            string: segments.isEmpty ? displayName : "\(displayName) ",
+            attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
         if !segments.isEmpty {
             title.append(NSAttributedString(
                 string: segments.joined(separator: " · "),

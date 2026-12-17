@@ -20,6 +20,7 @@ func usageClipboardText(fiveHour: Int, sevenDay: Int, sonnet: Int?,
 
 /// Provider-aware clipboard line for any normalized `ProviderSnapshot`.
 func providerUsageClipboardText(_ snapshot: ProviderSnapshot,
+                                displayName: String? = nil,
                                 now: Date = Date(),
                                 calendar: Calendar = .current,
                                 locale: Locale = .current) -> String {
@@ -28,12 +29,14 @@ func providerUsageClipboardText(_ snapshot: ProviderSnapshot,
         parts.append("5h \(fiveHour.utilization)%" + resetSuffix(fiveHour.resetAt, now: now, calendar: calendar, locale: locale))
     }
     if let sevenDay = snapshot.sevenDay {
-        parts.append("7d \(sevenDay.utilization)%" + resetSuffix(sevenDay.resetAt, now: now, calendar: calendar, locale: locale))
+        let tag = sevenDay.label == "Month" ? "30d" : "7d"
+        parts.append("\(tag) \(sevenDay.utilization)%" + resetSuffix(sevenDay.resetAt, now: now, calendar: calendar, locale: locale))
     }
     if let secondary = snapshot.secondaryBucket {
         parts.append("\(secondary.label) \(secondary.utilization)%")
     }
-    return "\(snapshot.provider.displayName) usage: " + parts.joined(separator: " · ")
+    let name = displayName ?? snapshot.provider.displayName
+    return "\(name) usage: " + parts.joined(separator: " · ")
 }
 
 /// " (resets 3:40 PM)" today, " (resets Thu 9:00 AM)" on a later day, "" when unknown

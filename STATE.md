@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-12-16 for v1.10.0: added configurable Secondary and Third fallback providers (Gemini via `agy usage --json`, Codex via `codex app-server --stdio` `account/rateLimits/read`), cascading auto-enable at 99-100% with per-window reset stand-down, muted `Ø ->Provider` menu-bar collapse at 100% Claude, dynamic 2- or 3-pill menu switcher, provider-aware notifications and Copy usage, and docs (D-014). Ready for PR to `main` and v1.10.0 release.
+Last updated: 2026-12-17 on `develop` for v1.11.0 (fallback depth and polish): added persisted fallback utilization history (`FallbackHistoryStore`) and Dashboard Usage provider switcher, fallback menu sparklines and deep-links, hover tooltip on capped Claude showing exact reset time, custom executable JSON script fallback (`CustomScriptUsageService`), and optional local Antigravity and Codex transcript scanning (`FallbackActivity.swift`) so streaks, heatmaps, and cost stay alive while Claude is capped. Ready for review on `develop` before PR to `main` and v1.11.0 release.
 
 ## Phases (release lines)
 

@@ -28,8 +28,10 @@ Status detail lives in [STATE.md](STATE.md); decisions in [docs/DECISIONS.md](do
 | v1.9 | Sparkle auto-update [13] | ✅ | shipped v1.9.0 (D-010, D-011) |
 | v1.9.1 | Copy usage to clipboard [31] | ✅ | shipped v1.9.1 |
 | v1.10.0 | Fallback providers (Gemini & Codex) | ✅ | shipped v1.10.0 (D-014) |
-| Hardening | Timezones, multi-monitor, big-jsonl streaming | ⬜ | ongoing, test first |
-| Exploratory | Prepaid balance [23], multi-account [24], widgets [25] | ⏸ | validate demand first (widgets: D-012) |
+| v1.11 | Fallback depth (history, custom script, activity/streaks) | 🚧 | in progress on develop |
+| v1.12 | Multi-account Claude [24] | ⬜ | planned next |
+| v1.13 | Hardening (multi-monitor, timezones) | ⬜ | planned after v1.12 |
+| Exploratory | Prepaid balance [23], widgets [25] | ⏸ | validate demand first (widgets: D-012) |
 | Exploratory | Sparkle beta channel | ⏸ | when outside testers exist (D-013) |
 
 ---

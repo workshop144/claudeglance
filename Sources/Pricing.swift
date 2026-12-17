@@ -25,6 +25,14 @@ func modelRate(for model: String) -> ModelRate {
     if m.contains("sonnet")                           { return ModelRate(input: 3, output: 15) }    // Sonnet 3.5–4.x
     if m.contains("haiku-4") || m.contains("haiku4")  { return ModelRate(input: 1, output: 5) }     // Haiku 4.5
     if m.contains("haiku")                            { return ModelRate(input: 0.8, output: 4) }   // Haiku 3.5 (legacy)
+    // Fallback provider models (API-equivalent estimates for local activity/cost tracking).
+    if m.contains("gemini") && m.contains("neon")     { return ModelRate(input: 2.5, output: 15) }
+    if m.contains("gemini") && m.contains("carbon")   { return ModelRate(input: 1.5, output: 10) }
+    if m.contains("gemini") && m.contains("hydrogen") { return ModelRate(input: 0.3, output: 2.5) }
+    if m.contains("gemini")                           { return ModelRate(input: 1.25, output: 10) }
+    if m.contains("codex") || m.contains("gpt-") || m.hasPrefix("o3") || m.hasPrefix("o4") {
+        return ModelRate(input: 2.5, output: 10)
+    }
     return ModelRate(input: 3, output: 15)                                                          // unknown → Sonnet-class
 }
 
@@ -57,6 +65,11 @@ func displayModelName(for model: String) -> String {
     if m.contains("sonnet") { return "Sonnet" }
     if m.contains("haiku-4") || m.contains("haiku4") { return "Haiku 4.5" }
     if m.contains("haiku") { return "Haiku" }
+    if m.contains("gemini") && m.contains("neon") { return "Gemini 4 Neon" }
+    if m.contains("gemini") && m.contains("carbon") { return "Gemini 4 Carbon" }
+    if m.contains("gemini") && m.contains("hydrogen") { return "Gemini 4 Hydrogen" }
+    if m.contains("gemini") { return "Gemini" }
+    if m.contains("codex") || m.contains("gpt-") || m.hasPrefix("o3") || m.hasPrefix("o4") { return "Codex" }
     return model.isEmpty ? "Unknown" : model
 }
 

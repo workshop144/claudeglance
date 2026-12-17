@@ -129,3 +129,66 @@ final class HistoryStore: ObservableObject {
         io.async { DurableJSON.save(snapshot, to: HistoryStore.fileName) }
     }
 }
+
+// MARK: - Fallback provider utilization history
+
+/// Persisted utilization history for non-Claude fallback providers (Gemini,
+/// Codex, Custom), stored in a separate file (`fallback-history.json`) so
+/// Claude's existing `usage-history.json` and `HistoryBackup` stay untouched
+/// and backward-compatible.
+struct FallbackHistoryArchive: Codable, Equatable {
+    var byProvider: [String: [HistorySample]]
+
+    init(byProvider: [String: [HistorySample]] = [:]) {
+        self.byProvider = byProvider
+    }
+}
+
+/// Union two fallback-history archives per provider key using `mergedHistory`.
+func mergedFallbackHistory(_ a: FallbackHistoryArchive, _ b: FallbackHistoryArchive) -> FallbackHistoryArchive {
+    var out = a.byProvider
+    for (key, samples) in b.byProvider {
+        out[key] = mergedHistory(out[key] ?? [], samples)
+    }
+    return FallbackHistoryArchive(byProvider: out)
+}
+
+final class FallbackHistoryStore: ObservableObject {
+    static let shared = FallbackHistoryStore()
+
+    static let fileName = "fallback-history.json"
+
+    @Published private(set) var byProvider: [String: [HistorySample]] = [:]
+    private let retention: TimeInterval = 365 * 24 * 3600
+    private let io = DispatchQueue(label: "io.github.broots144.ClaudeGlance.fallback-history", qos: .utility)
+
+    private init() {
+        let loaded = DurableJSON.load(FallbackHistoryStore.fileName, as: FallbackHistoryArchive.self,
+                                      merging: mergedFallbackHistory)
+        byProvider = loaded?.byProvider ?? [:]
+    }
+
+    func waitForPendingSaves() { io.sync {} }
+
+    func samples(for provider: ProviderID) -> [HistorySample] {
+        byProvider[provider.rawValue] ?? []
+    }
+
+    func recent(for provider: ProviderID, days: Int, now: Date = Date()) -> [HistorySample] {
+        prunedHistory(samples(for: provider), since: now.addingTimeInterval(-Double(days) * 24 * 3600))
+    }
+
+    func fiveHourTrend(for provider: ProviderID, within window: TimeInterval = 2 * 3600, now: Date = Date()) -> [Int] {
+        recentFiveHour(samples(for: provider), within: window, now: now)
+    }
+
+    func record(provider: ProviderID, fiveHour: Int, sevenDay: Int, at date: Date = Date()) {
+        guard provider != .claude else { return }
+        var list = byProvider[provider.rawValue] ?? []
+        list.append(HistorySample(t: date, h5: fiveHour, h7: sevenDay))
+        list = downsampledHistory(prunedHistory(list, since: date.addingTimeInterval(-retention)), now: date)
+        byProvider[provider.rawValue] = list
+        let archive = FallbackHistoryArchive(byProvider: byProvider)
+        io.async { DurableJSON.save(archive, to: FallbackHistoryStore.fileName) }
+    }
+}
