@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-12-16 on `develop`: added multi-provider abstraction (`UsageProvider.swift`) and Gemini fallback tracking via Antigravity CLI (`agy usage --json` in `GeminiUsageService.swift`), with an in-menu pill switcher, quiet Gemini menu-bar badge, Settings controls (off by default), and automatic fallback preparation when Claude reaches 99-100% on 5h or weekly (standing down when Claude resets). Stays on `develop`; `main` is untouched.
+Last updated: 2026-12-16 on `develop`: added multi-provider fallback chain (`UsageProvider.swift`) with configurable Secondary and optional Third slots (Gemini via `agy usage --json` in `GeminiUsageService.swift`, Codex via `codex app-server --stdio` `account/rateLimits/read` in `CodexUsageService.swift`), CLI install detection, dynamic 2- or 3-pill menu switcher, muted `Ø ->Provider` menu-bar collapse at 100% Claude with 5h/7d + 5h reset countdown, and cascading auto-enable / reset stand-down. Stays on `develop`; `main` is untouched.
 
 ## Phases (release lines)
 

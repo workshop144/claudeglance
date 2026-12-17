@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let dashboardModel = DashboardModel()
     private let usageService = UsageService.shared
     private let geminiService = GeminiUsageService.shared
+    private let codexService = CodexUsageService.shared
     private let providerManager = ProviderManager.shared
     private let statusService = StatusService.shared
     private let metricsService = MetricsService.shared
@@ -58,12 +59,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] usage in
                 guard let self else { return }
-                let transition = self.providerManager.evaluateClaudeUsage(
+                let event = self.providerManager.evaluateClaudeUsage(
                     fiveHour: usage.fiveHourUtilization,
                     sevenDay: usage.sevenDayUtilization,
                     hasLoaded: self.usageService.hasLoaded
                 )
-                self.handleFallbackTransition(transition)
+                self.handleFallbackTransition(event)
                 self.updateStatusItemAppearance()
                 self.checkForNotifications()
                 self.checkForResets()
@@ -72,11 +73,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
-        // Observe Gemini fallback updates and active-provider switches so the
-        // menu bar reacts immediately when viewing or toggling the fallback.
+        // Observe fallback provider updates (Gemini & Codex) and active-provider
+        // switches so the menu bar reacts immediately and cascades Secondary -> Third.
         geminiService.$currentSnapshot
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.updateStatusItemAppearance() }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let event = self.providerManager.evaluateSecondaryUsage(.gemini)
+                self.handleFallbackTransition(event)
+                self.updateStatusItemAppearance()
+            }
             .store(in: &cancellables)
 
         geminiService.$error
@@ -85,8 +91,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] _ in self?.updateStatusItemAppearance() }
             .store(in: &cancellables)
 
+        codexService.$currentSnapshot
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let event = self.providerManager.evaluateSecondaryUsage(.codex)
+                self.handleFallbackTransition(event)
+                self.updateStatusItemAppearance()
+            }
+            .store(in: &cancellables)
+
+        codexService.$error
+            .combineLatest(codexService.$hasLoaded)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateStatusItemAppearance() }
+            .store(in: &cancellables)
+
         providerManager.$activeProvider
-            .combineLatest(providerManager.$geminiAutoActivated)
+            .combineLatest(providerManager.$secondaryAutoActivated, providerManager.$tertiaryAutoActivated)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateStatusItemAppearance() }
             .store(in: &cancellables)
@@ -140,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         usageService.stopPolling()
         geminiService.stopPolling()
+        codexService.stopPolling()
         statusService.stopPolling()
         metricsService.stopPolling()
         contextService.stopPolling()
@@ -177,8 +200,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch providerManager.activeProvider {
         case .claude:
             populateClaudeMenu(menu)
-        case .gemini:
-            populateGeminiMenu(menu)
+        case .gemini, .codex:
+            populateFallbackMenu(menu, provider: providerManager.activeProvider)
         }
     }
 
@@ -367,22 +390,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(versionItem())
     }
 
-    private func populateGeminiMenu(_ menu: NSMenu) {
-        let snapshot = geminiService.currentSnapshot
-        let loaded = geminiService.hasLoaded
+    private func populateFallbackMenu(_ menu: NSMenu, provider: ProviderID) {
+        let snapshot = providerManager.snapshot(for: provider)
+        let loaded = providerManager.hasLoaded(provider)
+        let providerError = providerManager.error(for: provider)
+        let loading = providerManager.isLoading(provider)
 
-        let header = providerManager.geminiAutoActivated
-            ? "Gemini (Antigravity) · auto"
-            : "Gemini (Antigravity)"
-        menu.addItem(readonlyItem(header, symbol: "sparkles", symbolColor: .secondaryLabelColor))
+        var header = provider.fullDisplayName
+        if let plan = snapshot.planLabel {
+            header = "\(provider.displayName) (\(plan))"
+        }
+        if providerManager.isAutoActivated(provider) {
+            header += " · auto"
+        }
+        menu.addItem(readonlyItem(header, symbol: provider.menuSymbolName, symbolColor: .secondaryLabelColor))
         menu.addItem(.separator())
 
-        if let error = geminiService.error {
+        if let error = providerError {
             menu.addItem(readonlyItem(error, symbol: "exclamationmark.triangle"))
         }
 
-        if !loaded && geminiService.error == nil {
-            menu.addItem(secondaryItem(geminiService.isLoading ? "Loading Gemini usage…" : "Gemini usage not loaded yet"))
+        if !loaded && providerError == nil {
+            menu.addItem(secondaryItem(loading ? "Loading \(provider.displayName) usage…" : "\(provider.displayName) usage not loaded yet"))
         }
 
         if loaded {
@@ -396,7 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 } else if let resetIn = fiveHour.resetIn {
                     menu.addItem(secondaryItem("Resets in: \(resetIn)"))
                 }
-                if let burn = geminiService.fiveHourBurn, let secs = burn.secondsToLimit {
+                if let burn = providerManager.fiveHourBurn(for: provider), let secs = burn.secondsToLimit {
                     let now = Date()
                     if burn.hitsLimitBeforeReset(resetAt: fiveHour.resetAt, now: now) {
                         menu.addItem(secondaryItem("On pace for 100% by \(formatClockTime(now.addingTimeInterval(secs)))"))
@@ -407,7 +436,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
 
             if let sevenDay = snapshot.sevenDay {
-                menu.addItem(readonlyItem(usageLabel("Week", sevenDay.utilization),
+                let longLabel = sevenDay.label ?? "Week"
+                menu.addItem(readonlyItem(usageLabel(longLabel, sevenDay.utilization),
                                           symbol: "calendar",
                                           symbolColor: .secondaryLabelColor))
                 if let resetAt = sevenDay.resetAt {
@@ -520,23 +550,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let pct = displayedUsagePercent(utilization: usageService.currentUsage.sevenDayUtilization,
                                             showRemaining: remaining)
             return "Claude · \(pct)%"
-        case .gemini:
-            guard geminiService.hasLoaded,
-                  let util = geminiService.currentSnapshot.pillUtilization else { return "Gemini" }
+        case .gemini, .codex:
+            guard providerManager.hasLoaded(provider),
+                  let util = providerManager.snapshot(for: provider).pillUtilization else {
+                return provider.displayName
+            }
             let pct = displayedUsagePercent(utilization: util, showRemaining: remaining)
-            return "Gemini · \(pct)%"
+            return "\(provider.displayName) · \(pct)%"
         }
     }
 
     private func providerSwitcherItem(in menu: NSMenu) -> NSMenuItem {
         let item = NSMenuItem()
         item.isEnabled = true
+        let providers = [.claude] + providerManager.activeFallbacks
+        let entries = providers.map { ($0, pillTitle(for: $0)) }
         let active = providerManager.activeProvider
-        let view = ProviderSwitcherRowView(
-            claudeTitle: pillTitle(for: .claude),
-            geminiTitle: pillTitle(for: .gemini),
-            active: active
-        ) { [weak self, weak menu] chosen in
+        let view = ProviderSwitcherRowView(entries: entries, active: active) { [weak self, weak menu] chosen in
             guard let self, chosen != self.providerManager.activeProvider else { return }
             self.providerManager.setActiveProvider(chosen)
             self.updateStatusItemAppearance()
@@ -616,27 +646,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private final class ProviderSwitcherRowView: NSView {
-        init(claudeTitle: String, geminiTitle: String, active: ProviderID,
+        init(entries: [(ProviderID, String)], active: ProviderID,
              onSelect: @escaping (ProviderID) -> Void) {
             super.init(frame: .zero)
             translatesAutoresizingMaskIntoConstraints = false
 
-            let claudePill = ProviderPillView(title: claudeTitle, isActive: active == .claude)
-            claudePill.onClick = { onSelect(.claude) }
+            let pills: [NSView] = entries.map { (provider, title) in
+                let pill = ProviderPillView(title: title, isActive: active == provider)
+                pill.onClick = { onSelect(provider) }
+                return pill
+            }
 
-            let geminiPill = ProviderPillView(title: geminiTitle, isActive: active == .gemini)
-            geminiPill.onClick = { onSelect(.gemini) }
-
-            let stack = NSStackView(views: [claudePill, geminiPill])
+            let stack = NSStackView(views: pills)
             stack.orientation = .horizontal
             stack.spacing = 6
             stack.distribution = .fillEqually
             stack.translatesAutoresizingMaskIntoConstraints = false
             addSubview(stack)
 
+            let minWidth: CGFloat = entries.count >= 3 ? 290 : 230
             NSLayoutConstraint.activate([
                 heightAnchor.constraint(equalToConstant: 32),
-                widthAnchor.constraint(greaterThanOrEqualToConstant: 230),
+                widthAnchor.constraint(greaterThanOrEqualToConstant: minWidth),
                 stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
                 stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
                 stack.centerYAnchor.constraint(equalTo: centerYAnchor)
@@ -1030,8 +1061,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             text = usageClipboardText(fiveHour: s.fiveHourUtilization, sevenDay: s.sevenDayUtilization,
                                       sonnet: s.sevenDaySonnetUtilization,
                                       fiveHourResetAt: s.fiveHourResetAt, sevenDayResetAt: s.sevenDayResetAt)
-        case .gemini:
-            text = providerUsageClipboardText(geminiService.currentSnapshot)
+        case .gemini, .codex:
+            text = providerUsageClipboardText(providerManager.snapshot(for: providerManager.activeProvider))
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -1040,12 +1071,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func refreshUsage() {
         // Manual refresh is throttled in the service so rapid taps can't trip the
         // usage endpoint's rate limit; a too-soon tap is simply ignored.
-        switch providerManager.activeProvider {
-        case .claude:
-            usageService.fetchUsage(manual: true)
-        case .gemini:
-            geminiService.fetchUsage(manual: true)
-        }
+        providerManager.refresh(providerManager.activeProvider, manual: true)
     }
 
     @objc private func openStatusPage() {
@@ -1172,13 +1198,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         contextWasNeeded = contextNeeded
     }
 
-    private func handleFallbackTransition(_ transition: FallbackTransition) {
-        switch transition {
+    private func handleFallbackTransition(_ event: (provider: ProviderID, transition: FallbackTransition)?) {
+        guard let event else { return }
+        switch event.transition {
         case .autoActivated(let window, let util):
             if settingsManager.settings.notificationsEnabled {
                 sendNotification(
-                    title: "Gemini fallback ready",
-                    body: "Claude reached \(util)% of its \(window) limit — Gemini quota is now ready in your menu.",
+                    title: "\(event.provider.displayName) fallback ready",
+                    body: "Usage reached \(util)% of the \(window) limit — \(event.provider.displayName) quota is now active in your menu.",
                     isCritical: false
                 )
             }
@@ -1192,8 +1219,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let settings = settingsManager.settings
 
-        if providerManager.activeProvider == .gemini {
-            renderGeminiStatusItem(on: button, settings: settings)
+        if providerManager.activeProvider != .claude {
+            renderFallbackStatusItem(providerManager.activeProvider, on: button, settings: settings)
             return
         }
 
@@ -1247,27 +1274,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Usage segments render in the neutral label color; the optional health
         // dot is the one colored element (its color carries the information).
         let title = NSMutableAttributedString()
+        let inlineFallback = providerManager.inlineMenuBarFallback
         let collapsedClaude = shouldCollapseCappedClaudeInMenuBar(
             claudeFiveHour: snapshot.fiveHourUtilization,
             claudeSevenDay: snapshot.sevenDayUtilization,
             claudeLoaded: loaded,
-            fallbackActive: providerManager.isFallbackActive
+            fallbackActive: inlineFallback != nil
         )
-        if collapsedClaude {
+        if collapsedClaude, let fb = inlineFallback {
             let valueText = inlineFallbackValueText(
-                snapshot: geminiService.currentSnapshot,
-                hasLoaded: geminiService.hasLoaded,
-                hasError: geminiService.error != nil,
+                snapshot: providerManager.snapshot(for: fb),
+                hasLoaded: providerManager.hasLoaded(fb),
+                hasError: providerManager.error(for: fb) != nil,
                 showRemaining: settings.showRemaining
             )
             title.append(NSAttributedString(
-                string: "\u{00D8} \u{2192}Gemini ",
+                string: "\u{00D8} \u{2192}\(fb.displayName) ",
                 attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
             title.append(NSAttributedString(
                 string: valueText,
                 attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
-            if button.toolTip == nil, let geminiErr = geminiService.error {
-                button.toolTip = geminiErr
+            if button.toolTip == nil, let fbErr = providerManager.error(for: fb) {
+                button.toolTip = fbErr
             }
         } else {
             if !segments.isEmpty {
@@ -1275,24 +1303,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     string: segments.joined(separator: " · "),
                     attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
             }
-            // When Gemini fallback is active (auto-prepared at 99% or manually
-            // enabled), surface its live 5h/7d readout right alongside Claude.
-            if providerManager.isFallbackActive {
+            // When a fallback is active (auto-prepared at 99% or manually
+            // enabled), surface its live readout right alongside Claude.
+            if let fb = inlineFallback {
                 let valueText = inlineFallbackValueText(
-                    snapshot: geminiService.currentSnapshot,
-                    hasLoaded: geminiService.hasLoaded,
-                    hasError: geminiService.error != nil,
+                    snapshot: providerManager.snapshot(for: fb),
+                    hasLoaded: providerManager.hasLoaded(fb),
+                    hasError: providerManager.error(for: fb) != nil,
                     showRemaining: settings.showRemaining
                 )
                 let sep = title.length > 0 ? " \u{2192}" : ""
                 title.append(NSAttributedString(
-                    string: "\(sep)Gemini ",
+                    string: "\(sep)\(fb.displayName) ",
                     attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
                 title.append(NSAttributedString(
                     string: valueText,
                     attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
-                if button.toolTip == nil, let geminiErr = geminiService.error {
-                    button.toolTip = geminiErr
+                if button.toolTip == nil, let fbErr = providerManager.error(for: fb) {
+                    button.toolTip = fbErr
                 }
             }
         }
@@ -1368,22 +1396,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.attributedTitle = title
     }
 
-    /// Menu-bar rendering when viewing the Gemini fallback provider. Mirrors
-    /// Claude's compact glance (respecting the same ring, percent, remaining,
-    /// and reset toggles) with a quiet "G" tag so you always know you're
-    /// looking at Gemini rather than Claude.
-    private func renderGeminiStatusItem(on button: NSStatusBarButton, settings: AppSettings) {
+    /// Menu-bar rendering when viewing a fallback provider (Gemini or Codex).
+    /// Mirrors Claude's compact glance with a quiet provider badge so you always
+    /// know which subscription you're looking at.
+    private func renderFallbackStatusItem(_ provider: ProviderID, on button: NSStatusBarButton, settings: AppSettings) {
         stopSignInSpinner()
-        let snapshot = geminiService.currentSnapshot
-        let loaded = geminiService.hasLoaded
+        let snapshot = providerManager.snapshot(for: provider)
+        let loaded = providerManager.hasLoaded(provider)
+        let providerError = providerManager.error(for: provider)
         button.appearsDisabled = !loaded || isStale(lastUpdated: snapshot.lastUpdated)
-        button.toolTip = geminiService.error ?? "Gemini (Antigravity) quota"
+        button.toolTip = providerError ?? "\(provider.fullDisplayName) quota"
 
         var segments: [String] = []
         let primaryText = inlineFallbackValueText(
             snapshot: snapshot,
             hasLoaded: loaded,
-            hasError: geminiService.error != nil,
+            hasError: providerError != nil,
             showRemaining: settings.showRemaining
         )
         segments.append(primaryText)
@@ -1393,7 +1421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         let title = NSMutableAttributedString()
-        if let badge = ProviderID.gemini.menuBarBadge {
+        if let badge = provider.menuBarBadge {
             title.append(NSAttributedString(
                 string: segments.isEmpty ? badge : "\(badge) ",
                 attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
@@ -1410,8 +1438,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let showRing = settings.showRingIcon && settings.showMenuBarIcon
         if showRing && !loaded {
             let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
-            let symbol = geminiService.error != nil ? "exclamationmark.triangle" : "sparkles"
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: geminiService.error ?? "Gemini")?
+            let symbol = providerError != nil ? "exclamationmark.triangle" : provider.menuSymbolName
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: providerError ?? provider.displayName)?
                 .withSymbolConfiguration(config)
             button.imagePosition = title.length > 0 ? .imageLeading : .imageOnly
             button.attributedTitle = title

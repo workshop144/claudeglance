@@ -3,18 +3,23 @@ import Foundation
 // MARK: - Provider identity & capabilities
 
 /// Usage providers ClaudeGlance can track. Claude is always the primary
-/// subscription; secondary providers act as opt-in (or auto-prepared) fallbacks
-/// when Claude hits its limit.
+/// subscription; secondary and optional third providers act as opt-in (or
+/// auto-prepared) fallbacks when Claude hits its limit.
 enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashable {
     case claude
     case gemini
+    case codex
 
     var id: String { rawValue }
+
+    /// Providers eligible to fill the Secondary / Third fallback slots.
+    static var fallbackCandidates: [ProviderID] { [.gemini, .codex] }
 
     var displayName: String {
         switch self {
         case .claude: return "Claude"
         case .gemini: return "Gemini"
+        case .codex:  return "Codex"
         }
     }
 
@@ -22,6 +27,15 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
         switch self {
         case .claude: return "Claude"
         case .gemini: return "Gemini (Antigravity)"
+        case .codex:  return "Codex (OpenAI)"
+        }
+    }
+
+    var menuSymbolName: String {
+        switch self {
+        case .claude: return "chart.pie"
+        case .gemini: return "sparkles"
+        case .codex:  return "terminal"
         }
     }
 
@@ -32,6 +46,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
         switch self {
         case .claude: return nil
         case .gemini: return "Gemini"
+        case .codex:  return "Codex"
         }
     }
 
@@ -39,6 +54,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
         switch self {
         case .claude: return .all
         case .gemini: return [.secondaryModelBucket]
+        case .codex:  return []
         }
     }
 }
@@ -66,13 +82,24 @@ struct ProviderCapabilities: OptionSet, Equatable {
 
 // MARK: - Normalized provider snapshot
 
-/// One utilization window (e.g. 5-hour session or 7-day weekly) for any provider.
+/// One utilization window (e.g. 5-hour session, 7-day weekly, or 30-day monthly)
+/// for any provider.
 struct ProviderWindow: Equatable {
     /// Percentage used (0–100). Converted to remaining headroom at render time
     /// when `AppSettings.showRemaining` is enabled.
     let utilization: Int
     let resetAt: Date?
     let resetIn: String?
+    /// Optional human label for non-standard window lengths (e.g. "Month" for
+    /// Codex Free tier's 30-day rolling window). Defaults to nil -> "Week".
+    let label: String?
+
+    init(utilization: Int, resetAt: Date?, resetIn: String?, label: String? = nil) {
+        self.utilization = utilization
+        self.resetAt = resetAt
+        self.resetIn = resetIn
+        self.label = label
+    }
 }
 
 /// An optional model-group bucket surfaced below the primary 5h/7d windows
@@ -90,12 +117,36 @@ struct ProviderSnapshot: Equatable {
     let fiveHour: ProviderWindow?
     let sevenDay: ProviderWindow?
     let secondaryBucket: SecondaryBucket?
+    /// Optional plan tag reported by the provider (e.g. "Free", "Plus", "Pro").
+    let planLabel: String?
     let lastUpdated: Date
 
-    /// Headline percentage for the compact switcher pill (prefers weekly since
-    /// weekly caps are what drive multi-day fallback switching; falls back to 5h).
+    init(
+        provider: ProviderID,
+        fiveHour: ProviderWindow?,
+        sevenDay: ProviderWindow?,
+        secondaryBucket: SecondaryBucket?,
+        planLabel: String? = nil,
+        lastUpdated: Date
+    ) {
+        self.provider = provider
+        self.fiveHour = fiveHour
+        self.sevenDay = sevenDay
+        self.secondaryBucket = secondaryBucket
+        self.planLabel = planLabel
+        self.lastUpdated = lastUpdated
+    }
+
+    /// Headline percentage for the compact switcher pill (prefers the long
+    /// window since weekly/monthly caps drive multi-day switching; falls back to 5h).
     var pillUtilization: Int? {
         sevenDay?.utilization ?? fiveHour?.utilization
+    }
+
+    /// Highest utilization across reported windows (used for cascading fallback
+    /// checks when a Secondary provider itself hits its limit).
+    var peakUtilization: Int {
+        max(fiveHour?.utilization ?? 0, sevenDay?.utilization ?? 0)
     }
 
     static func placeholder(for provider: ProviderID) -> ProviderSnapshot {
@@ -104,6 +155,7 @@ struct ProviderSnapshot: Equatable {
             fiveHour: nil,
             sevenDay: nil,
             secondaryBucket: nil,
+            planLabel: nil,
             lastUpdated: Date()
         )
     }
@@ -132,37 +184,80 @@ extension UsageSnapshot {
     }
 }
 
+// MARK: - Fallback slot normalization (pure, testable)
+
+/// Non-optional Codable choice for a fallback slot so an explicit "None"
+/// serializes as `"none"` (instead of an omitted key) and survives restarts.
+enum FallbackSlot: String, Codable, CaseIterable, Identifiable, Equatable, Hashable {
+    case none
+    case gemini
+    case codex
+
+    var id: String { rawValue }
+
+    var provider: ProviderID? {
+        switch self {
+        case .none:   return nil
+        case .gemini: return .gemini
+        case .codex:  return .codex
+        }
+    }
+
+    init(provider: ProviderID?) {
+        switch provider {
+        case .gemini: self = .gemini
+        case .codex:  self = .codex
+        case .claude, .none: self = .none
+        }
+    }
+
+    var displayName: String {
+        provider?.fullDisplayName ?? "None"
+    }
+}
+
+/// Keep the Secondary / Third fallback slots clean and conflict-free:
+/// - Claude can never be placed in a fallback slot (it is always primary).
+/// - If Secondary is nil, Third is also nil (no dangling third slot).
+/// - Secondary and Third cannot refer to the same provider.
+func normalizedFallbackSlots(
+    secondary: ProviderID?,
+    tertiary: ProviderID?
+) -> (secondary: ProviderID?, tertiary: ProviderID?) {
+    let sec = secondary.flatMap { $0 == .claude ? nil : $0 }
+    guard let sec else { return (nil, nil) }
+    let tert = tertiary.flatMap { ($0 == .claude || $0 == sec) ? nil : $0 }
+    return (sec, tert)
+}
+
+/// Ordered list of configured fallback providers (0, 1, or 2 elements).
+func configuredFallbackChain(secondary: ProviderID?, tertiary: ProviderID?) -> [ProviderID] {
+    let (sec, tert) = normalizedFallbackSlots(secondary: secondary, tertiary: tertiary)
+    return [sec, tert].compactMap { $0 }
+}
+
 // MARK: - Fallback auto-activation policy (pure, testable)
 
-/// State change produced when evaluating Claude's latest reading against the
-/// fallback auto-enable rules.
+/// State change produced when evaluating an upstream provider's reading against
+/// a fallback tier's auto-enable rules.
 enum FallbackTransition: Equatable {
     case none
-    /// Claude crossed the configured threshold; Gemini was automatically turned
-    /// on in prep so its quota is ready when the user switches over.
+    /// Upstream crossed the configured threshold; fallback was automatically
+    /// turned on in prep so its quota is ready when the user switches over.
     case autoActivated(window: String, utilization: Int)
-    /// Claude's constrained windows dropped back below the re-arm margin (reset);
-    /// an auto-activated fallback can cleanly stand down and return to Claude.
+    /// Upstream's constrained window(s) dropped back below the re-arm margin;
+    /// an auto-activated fallback can cleanly stand down.
     case autoDeactivated
 }
 
-/// Pure state machine governing automatic fallback preparation and stand-down.
-///
-/// Design rules:
-/// - Manual ON owns its own lifecycle: auto-deactivation never turns off a
-///   fallback the user explicitly toggled on.
-/// - Manual OFF while Claude is still capped latches `dismissedForCurrentCap` so
-///   the next 5-minute poll never fights the user by turning Gemini right back on.
-/// - Re-arms once both Claude windows drop `rearmMargin` points below threshold
-///   (e.g. after Friday's weekly reset).
-/// - Auto-activation requires the fallback CLI (`agy`) to actually be installed,
-///   so Claude-only users never see a broken Gemini tab when they hit a cap.
+/// Pure state machine governing automatic fallback preparation and stand-down
+/// for one tier (Claude -> Secondary, or Secondary -> Third).
 struct FallbackTracker: Equatable {
     private(set) var autoActivated: Bool = false
     private(set) var dismissedForCurrentCap: Bool = false
     /// Tracks which window(s) were at/above threshold while auto-activated so a
     /// 5h reset cleanly stands down even if weekly is e.g. 92% (uncapped), while
-    /// keeping Gemini active if weekly is still >= threshold.
+    /// keeping fallback active if weekly is still >= threshold.
     private var cappedFiveHour: Bool = false
     private var cappedSevenDay: Bool = false
 
@@ -171,13 +266,12 @@ struct FallbackTracker: Equatable {
         self.dismissedForCurrentCap = dismissedForCurrentCap
     }
 
-    /// Whether the fallback provider should be active (polled and shown in the
-    /// menu switcher).
+    /// Whether this fallback tier should be active (polled and shown in the menu).
     func isFallbackActive(manualEnabled: Bool) -> Bool {
         manualEnabled || autoActivated
     }
 
-    /// Record that the user manually toggled the fallback ON in Settings.
+    /// Record that the user manually toggled fallback ON in Settings.
     /// Promotes an auto-activated session to user-owned.
     mutating func markManuallyEnabled() {
         autoActivated = false
@@ -186,9 +280,9 @@ struct FallbackTracker: Equatable {
         cappedSevenDay = false
     }
 
-    /// Record that the user manually toggled the fallback OFF. If it was
-    /// auto-activated (or Claude is currently capped), suppress re-activation
-    /// until Claude's usage drops below the re-arm margin.
+    /// Record that the user manually toggled fallback OFF. If it was
+    /// auto-activated (or upstream is currently capped), suppress re-activation
+    /// until upstream usage drops below the re-arm margin.
     mutating func markManuallyDisabled(claudeCurrentlyCapped: Bool) {
         let wasAuto = autoActivated
         autoActivated = false
@@ -199,7 +293,16 @@ struct FallbackTracker: Equatable {
         }
     }
 
-    /// Evaluate a fresh Claude usage snapshot.
+    /// Force-clear auto-activation when an upstream tier itself stood down or
+    /// the slot configuration changed.
+    mutating func reset() {
+        autoActivated = false
+        dismissedForCurrentCap = false
+        cappedFiveHour = false
+        cappedSevenDay = false
+    }
+
+    /// Evaluate a fresh upstream usage reading.
     mutating func evaluate(
         claudeFiveHour: Int,
         claudeSevenDay: Int,
@@ -266,10 +369,10 @@ func clampedFallbackThreshold(_ threshold: Int) -> Int {
 }
 
 /// Formats the compact menu-bar fallback readout shown alongside Claude or in
-/// Gemini view:
-/// - Active 5h (> 0%) + weekly: "57%/21% · 3h12m" (omitting the reset suffix if
-///   no future reset timestamp is reported)
-/// - 5h absent or 0% (e.g. weekly-only / future Ultra tier): "21%"
+/// fallback view:
+/// - Active 5h (> 0%) + long window: "57%/21% · 3h12m" (omitting the reset
+///   suffix if no future reset timestamp is reported)
+/// - 5h absent or 0% (e.g. weekly/monthly-only / future Ultra tier): "21%"
 /// - Loading / error: "–%" or "!"
 func inlineFallbackValueText(
     snapshot: ProviderSnapshot,
@@ -306,7 +409,7 @@ func inlineFallbackValueText(
 
 /// Hide Claude's menu-bar health dot when Claude is already capped at 100%
 /// (you can't use Claude right now anyway, and it keeps the fallback readout
-/// `100% → Gemini 28%/14%` clean). The health row stays available in the menu.
+/// `Ø →Gemini 57%/21% · 3h12m` clean). The health row stays available in the menu.
 func shouldShowClaudeHealthDot(
     showHealth: Bool,
     claudeFiveHour: Int,
@@ -322,7 +425,7 @@ func shouldShowClaudeHealthDot(
 
 /// Whether Claude is completely capped (100% on an active window) while a
 /// fallback provider is active — in that state the menu bar collapses Claude's
-/// "100%" into a muted "Ø" leading into "→Gemini 28%/14%".
+/// "100%" into a muted "Ø" leading into "→Gemini ..." or "→Codex ...".
 func shouldCollapseCappedClaudeInMenuBar(
     claudeFiveHour: Int,
     claudeSevenDay: Int,
@@ -334,102 +437,315 @@ func shouldCollapseCappedClaudeInMenuBar(
 
 /// Active provider resolution: never leaves the user stranded on a disabled
 /// provider. Pure helper so menu/bar rendering always agrees.
+func effectiveActiveProvider(selected: ProviderID, activeFallbacks: [ProviderID]) -> ProviderID {
+    if selected == .claude { return .claude }
+    return activeFallbacks.contains(selected) ? selected : .claude
+}
+
+/// Backward-compatible convenience overload for single-fallback callers/tests.
 func effectiveActiveProvider(selected: ProviderID, fallbackActive: Bool) -> ProviderID {
-    if selected == .gemini && !fallbackActive {
-        return .claude
+    effectiveActiveProvider(selected: selected, activeFallbacks: fallbackActive ? [.gemini] : [])
+}
+
+/// Chooses which active fallback to show inline in the menu bar next to Claude.
+/// Normally shows Secondary; cascades to Third when Third is active and Secondary
+/// is itself at/above the cap threshold (or capped at 100%).
+func preferredInlineFallback(
+    activeFallbacks: [ProviderID],
+    secondaryCapped: Bool
+) -> ProviderID? {
+    guard let first = activeFallbacks.first else { return nil }
+    if activeFallbacks.count >= 2 && secondaryCapped {
+        return activeFallbacks[1]
     }
-    return selected
+    return first
 }
 
 // MARK: - ProviderManager
 
-/// Coordinates the primary Claude provider, optional/auto-prepared Gemini
-/// fallback, and whichever provider is currently displayed in the menu bar.
+/// Coordinates the primary Claude provider, ordered Secondary/Third fallbacks
+/// (Gemini via `agy`, Codex via `codex`), and whichever provider is currently
+/// displayed in the menu bar.
 final class ProviderManager: ObservableObject {
     static let shared = ProviderManager()
 
-    @Published private(set) var geminiAutoActivated: Bool = false
+    @Published private(set) var secondaryAutoActivated: Bool = false
+    @Published private(set) var tertiaryAutoActivated: Bool = false
     @Published private(set) var activeProvider: ProviderID = .claude
 
-    private var fallbackTracker = FallbackTracker()
+    private var secondaryTracker = FallbackTracker()
+    private var tertiaryTracker = FallbackTracker()
     private let settingsManager = SettingsManager.shared
     private let geminiService = GeminiUsageService.shared
+    private let codexService = CodexUsageService.shared
 
     private init() {
         syncWithSettings()
     }
 
-    var isFallbackActive: Bool {
-        fallbackTracker.isFallbackActive(manualEnabled: settingsManager.settings.geminiFallbackEnabled)
+    var secondaryProvider: ProviderID? {
+        normalizedFallbackSlots(
+            secondary: settingsManager.settings.secondaryFallback,
+            tertiary: settingsManager.settings.tertiaryFallback
+        ).secondary
     }
 
+    var tertiaryProvider: ProviderID? {
+        normalizedFallbackSlots(
+            secondary: settingsManager.settings.secondaryFallback,
+            tertiary: settingsManager.settings.tertiaryFallback
+        ).tertiary
+    }
+
+    var configuredFallbacks: [ProviderID] {
+        configuredFallbackChain(
+            secondary: settingsManager.settings.secondaryFallback,
+            tertiary: settingsManager.settings.tertiaryFallback
+        )
+    }
+
+    /// Ordered list of fallback providers currently active (polled and shown in
+    /// the dropdown pill switcher).
+    var activeFallbacks: [ProviderID] {
+        let manual = settingsManager.settings.geminiFallbackEnabled
+        var list: [ProviderID] = []
+        if let sec = secondaryProvider, secondaryTracker.isFallbackActive(manualEnabled: manual) {
+            list.append(sec)
+        }
+        if let tert = tertiaryProvider, tertiaryTracker.isFallbackActive(manualEnabled: manual) {
+            list.append(tert)
+        }
+        return list
+    }
+
+    var isFallbackActive: Bool { !activeFallbacks.isEmpty }
+
+    var isAnyAutoActivated: Bool {
+        secondaryAutoActivated || tertiaryAutoActivated
+    }
+
+    func isAutoActivated(_ provider: ProviderID) -> Bool {
+        if provider == secondaryProvider { return secondaryAutoActivated }
+        if provider == tertiaryProvider { return tertiaryAutoActivated }
+        return false
+    }
+
+    /// The fallback provider to show inline in the menu bar alongside Claude.
+    var inlineMenuBarFallback: ProviderID? {
+        let secCapped: Bool
+        if let sec = secondaryProvider, hasLoaded(sec) {
+            secCapped = snapshot(for: sec).peakUtilization >= settingsManager.settings.geminiAutoEnableThreshold
+        } else {
+            secCapped = false
+        }
+        return preferredInlineFallback(activeFallbacks: activeFallbacks, secondaryCapped: secCapped)
+    }
+
+    // MARK: - Unified provider data access
+
+    func isCLIAvailable(_ provider: ProviderID) -> Bool {
+        switch provider {
+        case .claude: return true
+        case .gemini: return geminiService.isCLIAvailable
+        case .codex:  return codexService.isCLIAvailable
+        }
+    }
+
+    func detectedCLIPath(_ provider: ProviderID) -> String? {
+        switch provider {
+        case .claude: return nil
+        case .gemini: return geminiService.detectedCLIPath
+        case .codex:  return codexService.detectedCLIPath
+        }
+    }
+
+    func snapshot(for provider: ProviderID) -> ProviderSnapshot {
+        switch provider {
+        case .claude: return UsageService.shared.currentUsage.asProviderSnapshot()
+        case .gemini: return geminiService.currentSnapshot
+        case .codex:  return codexService.currentSnapshot
+        }
+    }
+
+    func hasLoaded(_ provider: ProviderID) -> Bool {
+        switch provider {
+        case .claude: return UsageService.shared.hasLoaded
+        case .gemini: return geminiService.hasLoaded
+        case .codex:  return codexService.hasLoaded
+        }
+    }
+
+    func isLoading(_ provider: ProviderID) -> Bool {
+        switch provider {
+        case .claude: return UsageService.shared.isLoading
+        case .gemini: return geminiService.isLoading
+        case .codex:  return codexService.isLoading
+        }
+    }
+
+    func error(for provider: ProviderID) -> String? {
+        switch provider {
+        case .claude: return UsageService.shared.error
+        case .gemini: return geminiService.error
+        case .codex:  return codexService.error
+        }
+    }
+
+    func fiveHourBurn(for provider: ProviderID) -> BurnEstimate? {
+        switch provider {
+        case .claude: return UsageService.shared.fiveHourBurn
+        case .gemini: return geminiService.fiveHourBurn
+        case .codex:  return codexService.fiveHourBurn
+        }
+    }
+
+    func refresh(_ provider: ProviderID, manual: Bool = true) {
+        switch provider {
+        case .claude: UsageService.shared.fetchUsage(manual: manual)
+        case .gemini: geminiService.fetchUsage(manual: manual)
+        case .codex:  codexService.fetchUsage(manual: manual)
+        }
+    }
+
+    // MARK: - Mutations & slot configuration
+
     func setActiveProvider(_ provider: ProviderID) {
-        let resolved = effectiveActiveProvider(selected: provider, fallbackActive: isFallbackActive)
+        let resolved = effectiveActiveProvider(selected: provider, activeFallbacks: activeFallbacks)
         activeProvider = resolved
         settingsManager.setActiveProvider(resolved)
     }
 
-    func setGeminiManualEnabled(_ enabled: Bool, claudeUsage: UsageSnapshot, claudeLoaded: Bool) {
+    func setFallbackSlots(secondary: ProviderID?, tertiary: ProviderID?) {
+        let oldSec = secondaryProvider
+        let oldTert = tertiaryProvider
+        let (normSec, normTert) = normalizedFallbackSlots(secondary: secondary, tertiary: tertiary)
+
+        if normSec != oldSec {
+            secondaryTracker.reset()
+            tertiaryTracker.reset()
+        } else if normTert != oldTert {
+            tertiaryTracker.reset()
+        }
+
+        settingsManager.setFallbackSlots(secondary: normSec, tertiary: normTert)
+        secondaryAutoActivated = secondaryTracker.autoActivated
+        tertiaryAutoActivated = tertiaryTracker.autoActivated
+        syncWithSettings()
+    }
+
+    func setFallbackManualEnabled(_ enabled: Bool, claudeUsage: UsageSnapshot, claudeLoaded: Bool) {
         let threshold = settingsManager.settings.geminiAutoEnableThreshold
         let capped = claudeLoaded && max(claudeUsage.fiveHourUtilization, claudeUsage.sevenDayUtilization) >= threshold
 
         if enabled {
-            fallbackTracker.markManuallyEnabled()
+            secondaryTracker.markManuallyEnabled()
+            tertiaryTracker.markManuallyEnabled()
         } else {
-            fallbackTracker.markManuallyDisabled(claudeCurrentlyCapped: capped)
+            secondaryTracker.markManuallyDisabled(claudeCurrentlyCapped: capped)
+            tertiaryTracker.markManuallyDisabled(claudeCurrentlyCapped: false)
         }
         settingsManager.setGeminiFallbackEnabled(enabled)
-        geminiAutoActivated = fallbackTracker.autoActivated
+        secondaryAutoActivated = secondaryTracker.autoActivated
+        tertiaryAutoActivated = tertiaryTracker.autoActivated
         syncWithSettings()
     }
 
-    /// Re-evaluate auto-fallback rules whenever a fresh Claude snapshot lands.
+    /// Re-evaluate Secondary (and cascade-stand-down Third) whenever a fresh
+    /// Claude snapshot lands.
     @discardableResult
-    func evaluateClaudeUsage(fiveHour: Int, sevenDay: Int, hasLoaded: Bool) -> FallbackTransition {
-        guard hasLoaded else { return .none }
+    func evaluateClaudeUsage(fiveHour: Int, sevenDay: Int, hasLoaded: Bool) -> (provider: ProviderID, transition: FallbackTransition)? {
+        guard hasLoaded, let sec = secondaryProvider else { return nil }
         let settings = settingsManager.settings
-        let transition = fallbackTracker.evaluate(
+        let transition = secondaryTracker.evaluate(
             claudeFiveHour: fiveHour,
             claudeSevenDay: sevenDay,
             threshold: settings.geminiAutoEnableThreshold,
             autoEnableConfigured: settings.geminiAutoEnable,
             manualEnabled: settings.geminiFallbackEnabled,
-            cliAvailable: geminiService.isCLIAvailable
+            cliAvailable: isCLIAvailable(sec)
         )
-        geminiAutoActivated = fallbackTracker.autoActivated
+        secondaryAutoActivated = secondaryTracker.autoActivated
 
         switch transition {
         case .autoActivated:
             syncWithSettings()
+            return (sec, transition)
         case .autoDeactivated:
-            // Claude reset — snap back to Claude and stand down background polling.
+            // Claude reset — stand down both Secondary and any cascaded Third.
+            tertiaryTracker.reset()
+            tertiaryAutoActivated = false
             settingsManager.setActiveProvider(.claude)
             syncWithSettings()
+            return (sec, transition)
         case .none:
-            break
+            return nil
         }
-        return transition
+    }
+
+    /// Re-evaluate the optional Third fallback whenever the Secondary provider
+    /// delivers a fresh snapshot. Only cascades when Secondary is active and a
+    /// Third slot is explicitly configured.
+    @discardableResult
+    func evaluateSecondaryUsage(_ provider: ProviderID) -> (provider: ProviderID, transition: FallbackTransition)? {
+        guard provider == secondaryProvider,
+              let tert = tertiaryProvider,
+              activeFallbacks.contains(provider),
+              hasLoaded(provider) else { return nil }
+
+        let settings = settingsManager.settings
+        let snap = snapshot(for: provider)
+        let transition = tertiaryTracker.evaluate(
+            claudeFiveHour: snap.fiveHour?.utilization ?? 0,
+            claudeSevenDay: snap.sevenDay?.utilization ?? 0,
+            threshold: settings.geminiAutoEnableThreshold,
+            autoEnableConfigured: settings.geminiAutoEnable,
+            manualEnabled: settings.geminiFallbackEnabled,
+            cliAvailable: isCLIAvailable(tert)
+        )
+        tertiaryAutoActivated = tertiaryTracker.autoActivated
+
+        switch transition {
+        case .autoActivated:
+            syncWithSettings()
+            return (tert, transition)
+        case .autoDeactivated:
+            if activeProvider == tert {
+                settingsManager.setActiveProvider(provider)
+            }
+            syncWithSettings()
+            return (tert, transition)
+        case .none:
+            return nil
+        }
     }
 
     /// Clear any auto-activation / dismissal latch (e.g. "Reset to Defaults").
     func resetAutoState() {
-        fallbackTracker = FallbackTracker()
-        geminiAutoActivated = false
+        secondaryTracker.reset()
+        tertiaryTracker.reset()
+        secondaryAutoActivated = false
+        tertiaryAutoActivated = false
         syncWithSettings()
     }
 
-    /// Keep Gemini polling and activeProvider in sync with current settings and
-    /// auto-activation state.
+    /// Keep background polling and activeProvider strictly in sync: a provider
+    /// never polls unless it is currently in `activeFallbacks`.
     func syncWithSettings() {
-        let fallbackActive = isFallbackActive
-        if fallbackActive {
+        let active = activeFallbacks
+        if active.contains(.gemini) {
             geminiService.startPolling()
         } else {
             geminiService.stopPolling()
         }
+        if active.contains(.codex) {
+            codexService.startPolling()
+        } else {
+            codexService.stopPolling()
+        }
+
         let resolved = effectiveActiveProvider(
             selected: settingsManager.settings.activeProvider,
-            fallbackActive: fallbackActive
+            activeFallbacks: active
         )
         if activeProvider != resolved {
             activeProvider = resolved
@@ -439,4 +755,3 @@ final class ProviderManager: ObservableObject {
         }
     }
 }
-

@@ -593,4 +593,176 @@ final class ProviderSettingsAndClipboardTests: XCTestCase {
         XCTAssertFalse(shouldCollapseCappedClaudeInMenuBar(claudeFiveHour: 0, claudeSevenDay: 100, claudeLoaded: true, fallbackActive: false))
         XCTAssertFalse(shouldCollapseCappedClaudeInMenuBar(claudeFiveHour: 0, claudeSevenDay: 100, claudeLoaded: false, fallbackActive: true))
     }
+
+    func testExplicitNoneSecondaryFallbackPersistsAcrossRoundTrip() throws {
+        var s = AppSettings()
+        s.secondaryFallbackSlot = .none
+        s.tertiaryFallbackSlot = .codex
+
+        let data = try JSONEncoder().encode(s)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
+        XCTAssertEqual(decoded.secondaryFallbackSlot, .none)
+        XCTAssertNil(decoded.secondaryFallback)
+        XCTAssertEqual(decoded.tertiaryFallbackSlot, .none)
+        XCTAssertNil(decoded.tertiaryFallback)
+    }
+
+    func testFallbackSlotNormalizationAndInlineSelection() {
+        let dedup = normalizedFallbackSlots(secondary: .codex, tertiary: .codex)
+        XCTAssertEqual(dedup.secondary, .codex)
+        XCTAssertNil(dedup.tertiary)
+
+        let noSec = normalizedFallbackSlots(secondary: nil, tertiary: .codex)
+        XCTAssertNil(noSec.secondary)
+        XCTAssertNil(noSec.tertiary)
+
+        let noClaude = normalizedFallbackSlots(secondary: .claude, tertiary: .gemini)
+        XCTAssertNil(noClaude.secondary)
+        XCTAssertNil(noClaude.tertiary)
+
+        let chain = configuredFallbackChain(secondary: .gemini, tertiary: .codex)
+        XCTAssertEqual(chain, [.gemini, .codex])
+
+        XCTAssertNil(preferredInlineFallback(activeFallbacks: [], secondaryCapped: false))
+        XCTAssertEqual(preferredInlineFallback(activeFallbacks: [.gemini], secondaryCapped: true), .gemini)
+        XCTAssertEqual(preferredInlineFallback(activeFallbacks: [.gemini, .codex], secondaryCapped: false), .gemini)
+        XCTAssertEqual(preferredInlineFallback(activeFallbacks: [.gemini, .codex], secondaryCapped: true), .codex)
+
+        XCTAssertEqual(effectiveActiveProvider(selected: .codex, activeFallbacks: [.gemini]), .claude)
+        XCTAssertEqual(effectiveActiveProvider(selected: .codex, activeFallbacks: [.gemini, .codex]), .codex)
+    }
+}
+
+// MARK: - Codex CLI (`codex app-server --stdio`) parsing & discovery
+
+final class CodexUsageParsingTests: XCTestCase {
+    // 2026-12-17T02:00:00Z
+    private let now = Date(timeIntervalSince1970: 1_797_472_800)
+
+    func testParsesLiveFreeTierMonthlyPayload() throws {
+        let json = """
+        {
+          "id": 2,
+          "result": {
+            "ordinaryUsageAllowed": true,
+            "rateLimits": {
+              "limitId": "codex",
+              "primary": {
+                "usedPercent": 0,
+                "windowDurationMins": 43200,
+                "resetsAt": 1800067199
+              },
+              "secondary": null,
+              "planType": "free"
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let snapshot = try parseCodexRateLimitsJSON(json, now: now)
+        XCTAssertEqual(snapshot.provider, .codex)
+        XCTAssertNil(snapshot.fiveHour)
+        XCTAssertEqual(snapshot.sevenDay?.utilization, 0)
+        XCTAssertEqual(snapshot.sevenDay?.label, "Month")
+        XCTAssertNotNil(snapshot.sevenDay?.resetAt)
+        XCTAssertEqual(snapshot.planLabel, "Free")
+        XCTAssertEqual(
+            inlineFallbackValueText(snapshot: snapshot, hasLoaded: true, hasError: false, showRemaining: false, now: now),
+            "0%"
+        )
+    }
+
+    func testParsesPaidFiveHourAndWeeklyPayload() throws {
+        let fiveReset = Int(now.addingTimeInterval(2 * 3600 + 30 * 60).timeIntervalSince1970)
+        let weekReset = Int(now.addingTimeInterval(5 * 86400).timeIntervalSince1970)
+        let json = """
+        {
+          "id": 2,
+          "result": {
+            "rateLimits": {
+              "limitId": "codex",
+              "primary": {
+                "usedPercent": 41.6,
+                "windowDurationMins": 300,
+                "resetsAt": \(fiveReset)
+              },
+              "secondary": {
+                "usedPercent": 18.2,
+                "windowDurationMins": 10080,
+                "resetsAt": \(weekReset)
+              },
+              "planType": "plus"
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let snapshot = try parseCodexRateLimitsJSON(json, now: now)
+        XCTAssertEqual(snapshot.provider, .codex)
+        XCTAssertEqual(snapshot.fiveHour?.utilization, 42)
+        XCTAssertEqual(snapshot.sevenDay?.utilization, 18)
+        XCTAssertEqual(snapshot.sevenDay?.label, "Week")
+        XCTAssertEqual(snapshot.planLabel, "Plus")
+        XCTAssertEqual(
+            inlineFallbackValueText(snapshot: snapshot, hasLoaded: true, hasError: false, showRemaining: false, now: now),
+            "42%/18% · 2h30m"
+        )
+    }
+
+    func testFallsBackToRateLimitsByLimitId() throws {
+        let json = """
+        {
+          "id": 2,
+          "result": {
+            "rateLimits": null,
+            "rateLimitsByLimitId": {
+              "codex": {
+                "limitId": "codex",
+                "primary": { "usedPercent": 15, "windowDurationMins": 10080, "resetsAt": 0 },
+                "secondary": null,
+                "planType": "pro"
+              }
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let snapshot = try parseCodexRateLimitsJSON(json, now: now)
+        XCTAssertEqual(snapshot.sevenDay?.utilization, 15)
+        XCTAssertNil(snapshot.sevenDay?.resetAt)
+        XCTAssertEqual(snapshot.planLabel, "Pro")
+    }
+
+    func testRPCAuthErrorThrowsNotSignedIn() {
+        let json = #"{"id":2,"error":{"code":-32000,"message":"Unauthorized: please run codex login"}}"#.data(using: .utf8)!
+        XCTAssertThrowsError(try parseCodexRateLimitsJSON(json, now: now)) { error in
+            XCTAssertEqual(error as? CodexUsageError, .notSignedIn)
+        }
+    }
+
+    func testInvalidJSONAndMissingBucketsThrow() {
+        XCTAssertThrowsError(try parseCodexRateLimitsJSON(Data("nope".utf8), now: now)) { error in
+            XCTAssertEqual(error as? CodexUsageError, .invalidJSON)
+        }
+        let empty = #"{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":null,"secondary":null}}}"#.data(using: .utf8)!
+        XCTAssertThrowsError(try parseCodexRateLimitsJSON(empty, now: now)) { error in
+            XCTAssertEqual(error as? CodexUsageError, .noQuotaBuckets)
+        }
+    }
+
+    func testCodexBinaryDiscoveryFallsBackToHomebrew() {
+        let found = findCodexBinary(
+            pathEnv: "/usr/bin:/bin",
+            homeDir: "/Users/test",
+            isExecutable: { $0 == "/opt/homebrew/bin/codex" }
+        )
+        XCTAssertEqual(found, "/opt/homebrew/bin/codex")
+
+        let missing = findCodexBinary(
+            pathEnv: "/usr/bin:/bin",
+            homeDir: "/Users/test",
+            isExecutable: { _ in false }
+        )
+        XCTAssertNil(missing)
+    }
 }

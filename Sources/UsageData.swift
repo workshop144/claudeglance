@@ -45,15 +45,27 @@ struct AppSettings: Codable {
     // [22] How often to poll the OAuth usage endpoint, in minutes (1–30).
     var usageRefreshMinutes: Int = 5
 
-    // Fallback provider (Gemini via Antigravity CLI). Off by default so the
-    // Claude-only experience is unchanged until opted in or auto-prepared.
+    // Fallback provider chain (Secondary + optional Third, e.g. Gemini / Codex).
+    // Stored as non-optional `FallbackSlot` so explicit "None" persists across
+    // launches instead of falling back to the legacy default.
+    var secondaryFallbackSlot: FallbackSlot = .gemini
+    var tertiaryFallbackSlot: FallbackSlot = .none
     var geminiFallbackEnabled: Bool = false
-    // Automatically enable Gemini fallback in prep when Claude reaches
-    // `geminiAutoEnableThreshold`% on 5h or weekly (only when `agy` is installed).
+    // Automatically enable configured fallback in prep when upstream reaches
+    // `geminiAutoEnableThreshold`% on 5h or weekly (only when its CLI is installed).
     var geminiAutoEnable: Bool = true
     var geminiAutoEnableThreshold: Int = 99
     // Currently viewed provider in the menu bar and dropdown menu.
     var activeProvider: ProviderID = .claude
+
+    var secondaryFallback: ProviderID? {
+        get { secondaryFallbackSlot.provider }
+        set { secondaryFallbackSlot = FallbackSlot(provider: newValue) }
+    }
+    var tertiaryFallback: ProviderID? {
+        get { tertiaryFallbackSlot.provider }
+        set { tertiaryFallbackSlot = FallbackSlot(provider: newValue) }
+    }
 
     var isConfigured: Bool { true }
 
@@ -83,6 +95,11 @@ struct AppSettings: Codable {
         showRemaining = try c.decodeIfPresent(Bool.self, forKey: .showRemaining) ?? false
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? true
         usageRefreshMinutes = try c.decodeIfPresent(Int.self, forKey: .usageRefreshMinutes) ?? 5
+        let decodedSec = try c.decodeIfPresent(FallbackSlot.self, forKey: .secondaryFallbackSlot) ?? .gemini
+        let decodedTert = try c.decodeIfPresent(FallbackSlot.self, forKey: .tertiaryFallbackSlot) ?? .none
+        let norm = normalizedFallbackSlots(secondary: decodedSec.provider, tertiary: decodedTert.provider)
+        secondaryFallbackSlot = FallbackSlot(provider: norm.secondary)
+        tertiaryFallbackSlot = FallbackSlot(provider: norm.tertiary)
         geminiFallbackEnabled = try c.decodeIfPresent(Bool.self, forKey: .geminiFallbackEnabled) ?? false
         geminiAutoEnable = try c.decodeIfPresent(Bool.self, forKey: .geminiAutoEnable) ?? true
         geminiAutoEnableThreshold = clampedFallbackThreshold(
