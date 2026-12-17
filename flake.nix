@@ -13,10 +13,10 @@
       # Tracks the latest *public* release. Bump both together when a new version
       # ships — scripts/update-flake.sh does it from the released DMG. (main can be
       # ahead of the last release; this points at the release.)
-      version = "1.11.0";
+      version = "1.12.0";
       # SRI hash of that release's ClaudeGlance.dmg — the same artifact the Homebrew
       # cask pins (hex 228913f8…). Verify with: scripts/update-flake.sh <version>.
-      dmgHash = "sha256-xEdox0SfabLnz63dDcG6DJjpjKku+YPZTsWzybF196c=";
+      dmgHash = "sha256-yhRNv6qmj7dkBn0qraBVukhkoYXuLcCIoX9VnnhXI5A=";
 
       # macOS only — this is a native .app bundle (no Linux build).
       systems = [ "aarch64-darwin" "x86_64-darwin" ];
