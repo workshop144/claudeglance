@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var wrappedWindow: NSWindow?
     private let dashboardModel = DashboardModel()
     private let usageService = UsageService.shared
+    private let secondaryClaudeService = SecondaryClaudeUsageService.shared
     private let geminiService = GeminiUsageService.shared
     private let codexService = CodexUsageService.shared
     private let customService = CustomScriptUsageService.shared
@@ -76,8 +77,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
-        // Observe fallback provider updates (Gemini & Codex) and active-provider
-        // switches so the menu bar reacts immediately and cascades Secondary -> Third.
+        // Observe fallback provider updates (second Claude account, Gemini, Codex,
+        // custom script) and active-provider switches so the menu bar reacts
+        // immediately and cascades Secondary -> Third.
+        secondaryClaudeService.$currentSnapshot
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let event = self.providerManager.evaluateSecondaryUsage(.claudeSecondary)
+                self.handleFallbackTransition(event)
+                self.updateStatusItemAppearance()
+            }
+            .store(in: &cancellables)
+
+        secondaryClaudeService.$error
+            .combineLatest(secondaryClaudeService.$hasLoaded)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateStatusItemAppearance() }
+            .store(in: &cancellables)
+
+        OAuthLoginService.secondary.$state
+            .receive(on: RunLoop.main)
+            .sink { [weak self] state in
+                guard let self else { return }
+                if case .signedOut = state {
+                    self.secondaryClaudeService.clearForSignOut()
+                }
+                self.providerManager.syncWithSettings()
+                self.updateStatusItemAppearance()
+            }
+            .store(in: &cancellables)
+
         geminiService.$currentSnapshot
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -180,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         usageService.stopPolling()
+        secondaryClaudeService.stopPolling()
         geminiService.stopPolling()
         codexService.stopPolling()
         customService.stopPolling()
@@ -220,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch providerManager.activeProvider {
         case .claude:
             populateClaudeMenu(menu)
-        case .gemini, .codex, .custom:
+        case .claudeSecondary, .gemini, .codex, .custom:
             populateFallbackMenu(menu, provider: providerManager.activeProvider)
         }
     }
@@ -427,6 +458,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(readonlyItem(header, symbol: provider.menuSymbolName, symbolColor: .secondaryLabelColor))
         menu.addItem(.separator())
 
+        if provider == .claudeSecondary {
+            if !OAuthLoginService.secondary.isSignedIn {
+                menu.addItem(actionItem(title: "Sign in to \(shortName)…",
+                                        symbol: "person.crop.circle.badge.plus",
+                                        action: #selector(signInSecondaryFromMenu)))
+                menu.addItem(.separator())
+            } else if settingsManager.settings.showUsageCredits,
+                      let extra = secondaryClaudeService.currentExtraUsage {
+                menu.addItem(linkItem(title: "Usage credits: \(extra.isEnabled ? "On" : "Off")",
+                                      dotColor: extra.isEnabled ? .systemGreen : .systemRed,
+                                      action: #selector(openUsageCredits)))
+                if extra.isEnabled {
+                    if let used = extra.usedCents, let limit = extra.limitCents {
+                        var line = "\(formatDollars(cents: used)) / \(formatDollars(cents: limit))"
+                        if let util = extra.utilization { line += " (\(util)%)" }
+                        menu.addItem(secondaryItem(line))
+                    } else if let util = extra.utilization {
+                        menu.addItem(secondaryItem("\(util)% of credit limit used"))
+                    }
+                }
+                menu.addItem(.separator())
+            }
+        }
+
         if let error = providerError {
             menu.addItem(readonlyItem(error, symbol: "exclamationmark.triangle"))
         }
@@ -575,7 +630,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let pct = displayedUsagePercent(utilization: usageService.currentUsage.sevenDayUtilization,
                                             showRemaining: remaining)
             return "Claude · \(pct)%"
-        case .gemini, .codex, .custom:
+        case .claudeSecondary, .gemini, .codex, .custom:
             let label = providerManager.displayName(for: provider)
             guard providerManager.hasLoaded(provider),
                   let util = providerManager.snapshot(for: provider).pillUtilization else {
@@ -1095,7 +1150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             text = usageClipboardText(fiveHour: s.fiveHourUtilization, sevenDay: s.sevenDayUtilization,
                                       sonnet: s.sevenDaySonnetUtilization,
                                       fiveHourResetAt: s.fiveHourResetAt, sevenDayResetAt: s.sevenDayResetAt)
-        case .gemini, .codex, .custom:
+        case .claudeSecondary, .gemini, .codex, .custom:
             let p = providerManager.activeProvider
             text = providerUsageClipboardText(providerManager.snapshot(for: p),
                                               displayName: providerManager.displayName(for: p))
@@ -1154,6 +1209,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func signInFromMenu() {
         openSettings()
         Task { @MainActor in OAuthLoginService.shared.beginLogin() }
+    }
+
+    /// Menu-bar "Sign in" for a secondary Claude account.
+    @objc private func signInSecondaryFromMenu() {
+        openSettings()
+        Task { @MainActor in OAuthLoginService.secondary.beginLogin() }
     }
 
     @objc private func openUsageCredits() {
@@ -1249,7 +1310,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     upstream: event.upstream,
                     fallback: event.provider,
                     window: window,
-                    utilization: util
+                    utilization: util,
+                    upstreamName: providerManager.displayName(for: event.upstream),
+                    fallbackName: providerManager.displayName(for: event.provider)
                 )
                 sendNotification(title: note.title, body: note.body, isCritical: note.isCritical)
             }
@@ -1713,7 +1776,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let note = claudeUsageAlertNotification(
                 alert: alert,
                 usage: usage,
-                secondaryFallback: configuredSecondary
+                secondaryFallback: configuredSecondary,
+                secondaryName: configuredSecondary.map { providerManager.displayName(for: $0) }
             )
             sendNotification(title: note.title, body: note.body, isCritical: note.isCritical)
         }

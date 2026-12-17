@@ -55,6 +55,7 @@ final class SettingsManager: ObservableObject {
     func setGeminiAutoEnableThreshold(_ threshold: Int) {
         settings.geminiAutoEnableThreshold = clampedFallbackThreshold(threshold)
     }
+    func setSecondaryClaudeName(_ name: String) { settings.secondaryClaudeName = name }
     func setCustomFallbackScriptPath(_ path: String) { settings.customFallbackScriptPath = path }
     func setCustomFallbackName(_ name: String) { settings.customFallbackName = name }
     func setIncludeFallbackActivity(_ enabled: Bool) { settings.includeFallbackActivity = enabled }

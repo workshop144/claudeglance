@@ -82,6 +82,7 @@ struct UsageTabView: View {
     @ObservedObject var history: HistoryStore
     @ObservedObject private var fallbackHistory = FallbackHistoryStore.shared
     @ObservedObject private var providerManager = ProviderManager.shared
+    @ObservedObject private var secondaryClaudeService = SecondaryClaudeUsageService.shared
     @ObservedObject private var geminiService = GeminiUsageService.shared
     @ObservedObject private var codexService = CodexUsageService.shared
     @ObservedObject private var customService = CustomScriptUsageService.shared
@@ -115,9 +116,35 @@ struct UsageTabView: View {
         return list
     }
 
+    private var headroomRows: [AccountHeadroomRow] {
+        var rows: [AccountHeadroomRow] = []
+        if usage.hasLoaded {
+            let s = usage.currentUsage
+            rows.append(AccountHeadroomRow(
+                provider: .claude,
+                label: "Claude",
+                fiveHour: s.fiveHourUtilization,
+                sevenDay: s.sevenDayUtilization,
+                isPrimary: true
+            ))
+        }
+        for candidate in ProviderID.fallbackCandidates where providerManager.hasLoaded(candidate) {
+            let snap = providerManager.snapshot(for: candidate)
+            rows.append(AccountHeadroomRow(
+                provider: candidate,
+                label: providerManager.displayName(for: candidate),
+                fiveHour: snap.fiveHour?.utilization,
+                sevenDay: snap.sevenDay?.utilization,
+                isPrimary: false
+            ))
+        }
+        return rankedAccountHeadroom(rows)
+    }
+
     var body: some View {
         let providers = availableProviders
         let selected = providers.contains(model.selectedUsageProvider) ? model.selectedUsageProvider : .claude
+        let comparison = headroomRows
 
         VStack(alignment: .leading, spacing: 20) {
             if providers.count > 1 {
@@ -135,7 +162,88 @@ struct UsageTabView: View {
             } else {
                 fallbackUsageBody(for: selected)
             }
+
+            if comparison.count >= 2 {
+                Divider()
+                headroomSection(rows: comparison, selected: selected)
+            }
         }
+    }
+
+    @ViewBuilder
+    private func headroomSection(rows: [AccountHeadroomRow], selected: ProviderID) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Headroom comparison").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Text("100 − max(5h, 7d)").font(.system(size: 10)).foregroundColor(.secondary)
+            }
+            VStack(spacing: 6) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    let isTop = index == 0 && row.headroom > (rows.last?.headroom ?? 0)
+                    Button {
+                        model.selectedUsageProvider = row.provider
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: row.provider.menuSymbolName)
+                                .font(.system(size: 12))
+                                .foregroundColor(row.provider == selected ? .accentColor : .secondary)
+                                .frame(width: 16)
+                            Text(row.label)
+                                .font(.system(size: 12, weight: row.provider == selected ? .semibold : .medium))
+                            if row.isPrimary {
+                                Text("Primary")
+                                    .font(.system(size: 9, weight: .medium))
+                                    .foregroundColor(.secondary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.secondary.opacity(0.14)))
+                            } else if isTop {
+                                Text("Most room")
+                                    .font(.system(size: 9, weight: .medium))
+                                    .foregroundColor(.green)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.green.opacity(0.14)))
+                            }
+                            Spacer()
+                            if let h5 = row.fiveHour, h5 > 0 || row.sevenDay == nil {
+                                Text("5h \(h5)%")
+                                    .font(.system(size: 11))
+                                    .monospacedDigit()
+                                    .foregroundColor(.secondary)
+                            }
+                            if let h7 = row.sevenDay {
+                                Text("7d \(h7)%")
+                                    .font(.system(size: 11))
+                                    .monospacedDigit()
+                                    .foregroundColor(.secondary)
+                            }
+                            Text("\(row.headroom)% free")
+                                .font(.system(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundColor(headroomColor(row.headroom))
+                                .frame(width: 68, alignment: .trailing)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(row.provider == selected
+                                      ? Color.accentColor.opacity(0.10)
+                                      : Color(NSColor.controlBackgroundColor))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func headroomColor(_ score: Int) -> Color {
+        if score >= 50 { return .green }
+        if score >= 20 { return .orange }
+        return .red
     }
 
     @ViewBuilder

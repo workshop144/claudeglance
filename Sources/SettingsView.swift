@@ -6,7 +6,9 @@ struct SettingsView: View {
     @ObservedObject var settingsManager: SettingsManager
     @ObservedObject var usageService: UsageService
     @ObservedObject private var auth = OAuthLoginService.shared
+    @ObservedObject private var secondaryAuth = OAuthLoginService.secondary
     @ObservedObject private var updates = UpdateController.shared
+    @ObservedObject private var secondaryClaudeService = SecondaryClaudeUsageService.shared
     @ObservedObject private var geminiService = GeminiUsageService.shared
     @ObservedObject private var codexService = CodexUsageService.shared
     @ObservedObject private var customService = CustomScriptUsageService.shared
@@ -14,6 +16,7 @@ struct SettingsView: View {
 
     // Browser-OAuth sign-in: the code the user pastes back from the callback page.
     @State private var pastedCode: String = ""
+    @State private var secondaryPastedCode: String = ""
 
     @State private var warningThreshold: Double = 80
     @State private var criticalThreshold: Double = 90
@@ -40,6 +43,7 @@ struct SettingsView: View {
     @State private var geminiFallbackEnabled: Bool = false
     @State private var geminiAutoEnable: Bool = true
     @State private var geminiAutoEnableThreshold: Int = 99
+    @State private var secondaryClaudeName: String = "Claude 2"
     @State private var customFallbackScriptPath: String = ""
     @State private var customFallbackName: String = "Custom"
     @State private var includeFallbackActivity: Bool = true
@@ -313,32 +317,6 @@ struct SettingsView: View {
             .padding(.vertical, 8)
 
             if secondaryFallbackSlot != .none {
-                if secondaryFallbackSlot == .custom || tertiaryFallbackSlot == .custom {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            TextField("Name (e.g. Cursor)", text: $customFallbackName)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 11))
-                                .frame(width: 120)
-                                .onChange(of: customFallbackName) { settingsManager.setCustomFallbackName($0) }
-                            TextField("Path to executable script", text: $customFallbackScriptPath)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 11))
-                                .onChange(of: customFallbackScriptPath) {
-                                    settingsManager.setCustomFallbackScriptPath($0)
-                                    providerManager.syncWithSettings()
-                                }
-                            HoverButton(title: "Choose…") { chooseCustomScript() }
-                        }
-                        Text("Executable must print JSON: {\"name\":\"Cursor\",\"five_hour\":{\"utilization\":32},\"seven_day\":{\"utilization\":45}}")
-                            .font(.system(size: 10))
-                            .foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.leading, 38)
-                    .padding(.bottom, 8)
-                }
-
                 HStack(spacing: 14) {
                     rowIcon("2.circle", color: providerManager.tertiaryAutoActivated ? .accentColor : .secondary)
                     VStack(alignment: .leading, spacing: 2) {
@@ -367,6 +345,10 @@ struct SettingsView: View {
                     .frame(width: 155)
                 }
                 .padding(.vertical, 8)
+
+                if secondaryFallbackSlot == .claudeSecondary || tertiaryFallbackSlot == .claudeSecondary {
+                    secondaryClaudeConfigSection
+                }
 
                 if secondaryFallbackSlot == .custom || tertiaryFallbackSlot == .custom {
                     VStack(alignment: .leading, spacing: 6) {
@@ -464,6 +446,99 @@ struct SettingsView: View {
         }
     }
 
+    private var secondaryClaudeConfigSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                TextField("Label (e.g. Work)", text: $secondaryClaudeName)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11))
+                    .frame(width: 130)
+                    .onChange(of: secondaryClaudeName) { settingsManager.setSecondaryClaudeName($0) }
+                Spacer()
+                secondaryAuthControl
+            }
+            Text(secondaryAuthSubtitle)
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            secondaryAuthDetail
+        }
+        .padding(.leading, 38)
+        .padding(.bottom, 8)
+    }
+
+    private var secondaryAuthSubtitle: String {
+        switch secondaryAuth.state {
+        case .signedIn:
+            return "Signed in (separate Keychain item). Token renews automatically."
+        case .awaitingBrowser:
+            return "Finish signing in with your second Claude account in the browser."
+        case .awaitingCode:
+            return "Paste the code shown on the callback page below."
+        case .error(let message):
+            return message
+        case .signedOut:
+            return "Sign in with a second Claude account (switch accounts or use another browser profile on claude.ai if already logged in)."
+        }
+    }
+
+    @ViewBuilder
+    private var secondaryAuthControl: some View {
+        switch secondaryAuth.state {
+        case .signedIn:
+            Button("Sign out") {
+                secondaryAuth.signOut()
+                secondaryClaudeService.clearForSignOut()
+                providerManager.syncWithSettings()
+            }
+            .controlSize(.small)
+        case .awaitingBrowser:
+            ProgressView()
+                .controlSize(.small)
+        case .awaitingCode:
+            EmptyView()
+        case .signedOut, .error:
+            Button("Sign in") { secondaryAuth.beginLogin() }
+                .controlSize(.small)
+        }
+    }
+
+    @ViewBuilder
+    private var secondaryAuthDetail: some View {
+        switch secondaryAuth.state {
+        case .awaitingBrowser:
+            HStack(spacing: 8) {
+                Button("Browser didn't come back? Paste a code instead") { secondaryAuth.beginManualLogin() }
+                    .buttonStyle(.link)
+                    .font(.system(size: 11))
+                Spacer()
+                Button("Cancel") { secondaryAuth.cancelLogin() }
+                    .controlSize(.small)
+            }
+        case .awaitingCode:
+            HStack(spacing: 8) {
+                TextField("Paste code from the page", text: $secondaryPastedCode)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11))
+                    .onSubmit { submitSecondaryPastedCode() }
+                Button("Complete") { submitSecondaryPastedCode() }
+                    .controlSize(.small)
+                    .disabled(secondaryPastedCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Cancel") { secondaryAuth.cancelLogin() }
+                    .controlSize(.small)
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func submitSecondaryPastedCode() {
+        let input = secondaryPastedCode
+        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        secondaryPastedCode = ""
+        Task { await secondaryAuth.completeLogin(pastedInput: input) }
+    }
+
     private var tertiarySlotChoices: [FallbackSlot] {
         FallbackSlot.allCases.filter { $0 == .none || $0 != secondaryFallbackSlot }
     }
@@ -478,6 +553,11 @@ struct SettingsView: View {
     private func slotStatusLine(for slot: FallbackSlot, emptyHint: String) -> String {
         guard let provider = slot.provider else { return emptyHint }
         switch provider {
+        case .claudeSecondary:
+            if case .signedIn = secondaryAuth.state {
+                return "\(providerManager.displayName(for: .claudeSecondary)) signed in (isolated Keychain item)."
+            }
+            return "Not signed in — sign in to your second Claude account below."
         case .gemini:
             if let path = geminiService.detectedCLIPath {
                 return "Antigravity CLI found (\(path))."
@@ -893,6 +973,7 @@ struct SettingsView: View {
         geminiFallbackEnabled = settingsManager.settings.geminiFallbackEnabled
         geminiAutoEnable = settingsManager.settings.geminiAutoEnable
         geminiAutoEnableThreshold = settingsManager.settings.geminiAutoEnableThreshold
+        secondaryClaudeName = settingsManager.settings.secondaryClaudeName
         customFallbackScriptPath = settingsManager.settings.customFallbackScriptPath
         customFallbackName = settingsManager.settings.customFallbackName
         includeFallbackActivity = settingsManager.settings.includeFallbackActivity
