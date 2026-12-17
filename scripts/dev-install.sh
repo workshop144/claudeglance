@@ -27,12 +27,17 @@ xcodebuild test \
 echo "▸ Building Release (ad-hoc)…"
 GIT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
 GIT_COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "")
+# Local ad-hoc builds have no Team ID, so Hardened Runtime library validation
+# refuses to load the embedded Sparkle.framework at launch. Disable Hardened
+# Runtime for local dev-install only (project.yml, `just check`, and release.yml
+# keep ENABLE_HARDENED_RUNTIME=YES).
 xcodebuild \
   -project ClaudeGlance.xcodeproj \
   -scheme ClaudeGlance \
   -configuration Release \
   -derivedDataPath build/dd \
   CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES \
+  ENABLE_HARDENED_RUNTIME=NO \
   GIT_BRANCH="$GIT_BRANCH" GIT_COMMIT="$GIT_COMMIT" \
   build -quiet
 
