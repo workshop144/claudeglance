@@ -35,6 +35,24 @@ build-release:
       -quiet
     scripts/check-hardened-runtime.sh {{dd}}/Build/Products/Release/ClaudeGlance.app
 
+# Ad-hoc Release build of the sandboxed Mac App Store flavor (`ClaudeGlanceMAS`),
+# verifying App Sandbox, PrivacyInfo.xcprivacy, and zero Sparkle framework.
+build-mas:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    xcodebuild build \
+      -project ClaudeGlance.xcodeproj \
+      -scheme ClaudeGlanceMAS \
+      -configuration Release \
+      -derivedDataPath build/mas-dd \
+      CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
+      -quiet
+    app="build/mas-dd/Build/Products/Release/GlanceForClaude.app"
+    test -f "$app/Contents/Resources/PrivacyInfo.xcprivacy"
+    test ! -d "$app/Contents/Frameworks/Sparkle.framework"
+    codesign -d --entitlements - "$app" 2>&1 | grep -q "com.apple.security.app-sandbox"
+    echo "MAS build OK: sandboxed, PrivacyInfo bundled, zero Sparkle"
+
 # Shell scripts parse (no enforced linter for Swift; see CONTRIBUTING.md).
 lint:
     #!/usr/bin/env bash

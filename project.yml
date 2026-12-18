@@ -51,6 +51,9 @@ targets:
         type: group
       - path: Resources
         type: group
+        excludes:
+          - Info-MAS.plist
+          - ClaudeGlanceMAS.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.broots144.ClaudeGlance
@@ -67,6 +70,44 @@ targets:
       properties:
         com.apple.security.app-sandbox: false
         com.apple.security.network.client: true
+
+  # Sandboxed Mac App Store build flavor (zero Sparkle, App Sandbox enabled,
+  # PrivacyInfo.xcprivacy bundled, opt-in security-scoped folder bookmark for
+  # ~/.claude/projects, cloud OAuth multi-account without unsandboxed CLIs).
+  ClaudeGlanceMAS:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+        type: group
+      - path: Resources
+        type: group
+        excludes:
+          - Info.plist
+          - ClaudeGlance.entitlements
+          - claudeglance-statusline.sh
+    settings:
+      base:
+        PRODUCT_NAME: GlanceForClaude
+        PRODUCT_DISPLAY_NAME: "Glance for Claude"
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.broots144.GlanceForClaude
+        INFOPLIST_FILE: Resources/Info-MAS.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) MAC_APP_STORE"
+        COMBINE_HIDPI_IMAGES: YES
+        LSUIElement: YES
+        DEVELOPMENT_TEAM: Q4PR8D5TG8
+        CODE_SIGN_STYLE: Automatic
+    dependencies:
+      - sdk: Security.framework
+    entitlements:
+      path: Resources/ClaudeGlanceMAS.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.network.server: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.files.bookmarks.app-scope: true
 
   ClaudeGlanceTests:
     type: bundle.unit-test

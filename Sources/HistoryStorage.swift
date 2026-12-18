@@ -53,11 +53,17 @@ enum HistoryStorage {
     }
 
     static var mirrorDirectory: URL? {
+        #if MAC_APP_STORE
+        // App Sandbox keeps all app-owned files inside the container's
+        // Application Support directory; never touch ~/.claudeglance outside it.
+        return nil
+        #else
         let fm = FileManager.default
         let home = testSandbox ?? fm.homeDirectoryForCurrentUser
         let dir = home.appendingPathComponent(".claudeglance", isDirectory: true)
         guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return nil }
         return dir
+        #endif
     }
 
     /// Both locations for `file`, primary first. Empty only if the home folder and

@@ -52,7 +52,11 @@ struct AppSettings: Codable {
     // Fallback provider chain (Secondary + optional Third, e.g. Gemini / Codex / Custom).
     // Stored as non-optional `FallbackSlot` so explicit "None" persists across
     // launches instead of falling back to the legacy default.
+    #if MAC_APP_STORE
+    var secondaryFallbackSlot: FallbackSlot = .none
+    #else
     var secondaryFallbackSlot: FallbackSlot = .gemini
+    #endif
     var tertiaryFallbackSlot: FallbackSlot = .none
     var geminiFallbackEnabled: Bool = false
     // Automatically enable configured fallback in prep when upstream reaches
@@ -109,8 +113,15 @@ struct AppSettings: Codable {
         tintMenuBarByThreshold = try c.decodeIfPresent(Bool.self, forKey: .tintMenuBarByThreshold) ?? false
         globalShortcutEnabled = try c.decodeIfPresent(Bool.self, forKey: .globalShortcutEnabled) ?? false
         usageRefreshMinutes = try c.decodeIfPresent(Int.self, forKey: .usageRefreshMinutes) ?? 5
-        let decodedSec = try c.decodeIfPresent(FallbackSlot.self, forKey: .secondaryFallbackSlot) ?? .gemini
-        let decodedTert = try c.decodeIfPresent(FallbackSlot.self, forKey: .tertiaryFallbackSlot) ?? .none
+        #if MAC_APP_STORE
+        let defaultSec: FallbackSlot = .none
+        #else
+        let defaultSec: FallbackSlot = .gemini
+        #endif
+        let rawSec = try c.decodeIfPresent(FallbackSlot.self, forKey: .secondaryFallbackSlot) ?? defaultSec
+        let rawTert = try c.decodeIfPresent(FallbackSlot.self, forKey: .tertiaryFallbackSlot) ?? .none
+        let decodedSec = FallbackSlot.availableChoices.contains(rawSec) ? rawSec : .none
+        let decodedTert = FallbackSlot.availableChoices.contains(rawTert) ? rawTert : .none
         let norm = normalizedFallbackSlots(secondary: decodedSec.provider, tertiary: decodedTert.provider)
         secondaryFallbackSlot = FallbackSlot(provider: norm.secondary)
         tertiaryFallbackSlot = FallbackSlot(provider: norm.tertiary)

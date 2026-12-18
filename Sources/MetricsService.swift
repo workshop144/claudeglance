@@ -291,14 +291,19 @@ final class MetricsService: ObservableObject {
         // month-to-date, or yesterday) so every figure is complete.
         let cutoff = min(startMonth, startYesterday, lookbackStart)
 
-        // Scan every configured Claude config dir [#22], not just ~/.claude.
-        var entries = cache.entries(in: claudeProjectsDirectories(), modifiedSince: cutoff)
+        // Scan every configured Claude config dir [#22] (or the user-granted
+        // security-scoped folder on sandboxed Mac App Store builds).
+        var entries = SandboxFolderAccess.shared.withAuthorizedProjectsDirectories { dirs in
+            cache.entries(in: dirs, modifiedSince: cutoff)
+        }
 
         // Optionally fold in local Antigravity and Codex transcripts so coding
         // streaks, the heatmap, and Today's activity stay live during fallback days.
+        #if !MAC_APP_STORE
         if SettingsManager.shared.settings.includeFallbackActivity {
             entries.append(contentsOf: fallbackCache.entries(modifiedSince: cutoff))
         }
+        #endif
 
         var metrics = aggregateMetrics(entries: entries, now: now, calendar: cal)
 
