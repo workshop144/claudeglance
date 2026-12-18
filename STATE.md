@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-12-17 for v1.13.0 (hardening): multi-monitor window placement and off-screen rescue (`WindowPlacement.swift`), display/wake/timezone/midnight rollover observers in `AppDelegate.swift`, DST and duplicate-timestamp streak normalization in `Activity.swift`, parameterized calendars in `MetricsService.swift` and `ToolUsage.swift`, locale/timezone `formatClockTime`, Swift 6 `ImplicitStrongCapture` warning cleanup in `OAuthLoginService.swift`, OAuth scope posture tooltip in `SettingsView.swift`, and 12 hardening tests in `HardeningTests.swift`. Developing on `develop` for local preview before PR to `main`.
+Last updated: 2026-12-18 for v1.13.0 (hardening): multi-monitor window placement and off-screen rescue (`WindowPlacement.swift`), display/wake/timezone/midnight rollover observers in `AppDelegate.swift`, DST and duplicate-timestamp streak normalization in `Activity.swift`, parameterized calendars in `MetricsService.swift` and `ToolUsage.swift`, locale/timezone `formatClockTime`, Keychain-free XCTest guard and Swift 6 `ImplicitStrongCapture` cleanup in `OAuthLoginService.swift`, OAuth scope posture tooltip in `SettingsView.swift`, updated CHANGELOG/ROADMAP, and 12 hardening tests in `HardeningTests.swift`. Ready for PR to `main` and v1.13.0 release.
 
 ## Phases (release lines)
 
@@ -30,10 +30,10 @@ Last updated: 2026-12-17 for v1.13.0 (hardening): multi-monitor window placement
   item `ClaudeGlance-credentials-secondary`, `SecondaryClaudeUsageService`,
   `ProviderID.claudeSecondary`, user-editable label, Settings sign-in UI, Usage credits row,
   Dashboard headroom comparison (`100 - max(5h, 7d)`), 10 new tests
-- [ ] v1.13.0 Hardening (in progress on `develop`): multi-monitor window placement and off-screen
-  rescue (`WindowPlacement.swift`), display/wake/timezone/midnight observers, DST duplicate-day
+- [x] v1.13.0 Hardening: multi-monitor window placement and off-screen rescue
+  (`WindowPlacement.swift`), display/wake/timezone/midnight observers, DST duplicate-day
   streak fix (`Activity.swift`), parameterized calendar metrics/tool aggregation, Keychain-free
-  XCTest guard in `OAuthLoginService.swift`, Swift 6 warning cleanup, OAuth scope tooltip,
+  XCTest guard and Swift 6 warning cleanup in `OAuthLoginService.swift`, OAuth scope tooltip,
   12 new tests in `HardeningTests.swift`
 - [ ] Exploratory: real prepaid balance [23], WidgetKit [25] (parked, D-012). Not started, demand unvalidated.
 
