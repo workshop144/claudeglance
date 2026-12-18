@@ -15,7 +15,15 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Equatable, Hashabl
     var id: String { rawValue }
 
     /// Providers eligible to fill the Secondary / Third fallback slots.
-    static var fallbackCandidates: [ProviderID] { [.claudeSecondary, .gemini, .codex, .custom] }
+    /// Sandboxed Mac App Store builds expose only cloud-OAuth providers
+    /// (second Claude account), omitting local CLI/script subprocesses.
+    static var fallbackCandidates: [ProviderID] {
+        #if MAC_APP_STORE
+        return [.claudeSecondary]
+        #else
+        return [.claudeSecondary, .gemini, .codex, .custom]
+        #endif
+    }
 
     var displayName: String {
         switch self {
@@ -231,6 +239,15 @@ enum FallbackSlot: String, Codable, CaseIterable, Identifiable, Equatable, Hasha
 
     var displayName: String {
         provider?.fullDisplayName ?? "None"
+    }
+
+    /// Slots selectable in Settings for this build flavor.
+    static var availableChoices: [FallbackSlot] {
+        #if MAC_APP_STORE
+        return [.none, .claudeSecondary]
+        #else
+        return allCases
+        #endif
     }
 }
 
@@ -950,6 +967,7 @@ final class ProviderManager: ObservableObject {
         } else {
             secondaryClaudeService.stopPolling()
         }
+        #if !MAC_APP_STORE
         if active.contains(.gemini) {
             geminiService.startPolling()
         } else {
@@ -965,6 +983,7 @@ final class ProviderManager: ObservableObject {
         } else {
             customService.stopPolling()
         }
+        #endif
 
         let resolved = effectiveActiveProvider(
             selected: settingsManager.settings.activeProvider,

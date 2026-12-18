@@ -238,9 +238,11 @@ final class ContextWindowService: ObservableObject {
     /// the last scan, then defers to the pure aggregation.
     private func computeMetrics() -> ContextWindowMetrics {
         let now = Date()
-        // Scan every configured Claude config dir [#22], not just ~/.claude.
-        let entries = cache.entries(in: claudeProjectsDirectories(),
-                                    modifiedSince: now.addingTimeInterval(-recentWithin))
+        // Scan every configured Claude config dir [#22] (or the user-granted
+        // security-scoped folder on sandboxed Mac App Store builds).
+        let entries = SandboxFolderAccess.shared.withAuthorizedProjectsDirectories { dirs in
+            cache.entries(in: dirs, modifiedSince: now.addingTimeInterval(-recentWithin))
+        }
         return aggregateContextWindows(entries: entries, now: now, recentWithin: recentWithin)
     }
 }

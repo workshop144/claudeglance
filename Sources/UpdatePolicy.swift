@@ -6,6 +6,8 @@ import Security
 /// Whether this copy of the app may run Sparkle. Kept free of Sparkle so it is testable.
 enum UpdatePolicy: Equatable {
     case enabled
+    /// Installed from the Mac App Store: App Store owns updates (Sparkle is absent).
+    case appStore
     /// Installed from the Nix flake: the bundle is in the read-only Nix store, and Nix,
     /// not Sparkle, owns the version.
     case nixStore
@@ -24,13 +26,18 @@ enum UpdatePolicy: Equatable {
     }
 
     static var current: UpdatePolicy {
-        decide(bundlePath: Bundle.main.bundlePath, teamID: runningTeamID())
+        #if MAC_APP_STORE
+        return .appStore
+        #else
+        return decide(bundlePath: Bundle.main.bundlePath, teamID: runningTeamID())
+        #endif
     }
 
     /// One line for Settings when updates are off; nil when they are on.
     var explanation: String? {
         switch self {
         case .enabled: return nil
+        case .appStore: return "Updates are managed by the Mac App Store."
         case .nixStore: return "Installed with Nix: update it with your Nix configuration."
         case .unsignedBuild: return "This is a development build, so it does not update itself."
         }
