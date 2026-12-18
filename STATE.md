@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-12-18 for v1.14.0 (terminal polish and ergonomics): live `user:profile` scope check verified on 2026-12-18 (`oauthScopeFallbackSince` unset after sign-out/sign-in on v1.13.0), opt-in menu-bar threshold tinting (`tintMenuBarByThreshold`), opt-in global shortcuts (`⌃⌥G` open menu, `⌃⌥P` cycle active provider via `GlobalHotkey.swift`), multi-provider statusline sidecar (`activeProvider`, `fallbackLabel`, `fallbackLine`, `Ø →Provider` collapse), standalone `--plain` mode in `claudeglance-statusline.sh` plus tmux/Starship/Codex `[tui]` copy snippets in Settings, and 7 new tests in `V114FeaturesTests.swift`. Developing on `develop` for local preview before PR to `main`.
+Last updated: 2026-12-18 for v1.14.0 (terminal polish and ergonomics): live `user:profile` scope check verified on 2026-12-18 (`oauthScopeFallbackSince` unset after sign-out/sign-in on v1.13.0), opt-in menu-bar threshold tinting (`tintMenuBarByThreshold`), opt-in global shortcuts (`⌃⌥G` open menu, `⌃⌥P` cycle active provider via `GlobalHotkey.swift`), multi-provider statusline sidecar (`activeProvider`, `fallbackLabel`, `fallbackLine`, `Ø →Provider` collapse), standalone `--plain` mode in `claudeglance-statusline.sh` plus tmux/Starship/Codex `[tui]` copy snippets in Settings, updated CHANGELOG/README/ROADMAP, and 7 new tests in `V114FeaturesTests.swift`. Ready for PR to `main` and v1.14.0 release.
 
 ## Phases (release lines)
 
@@ -35,10 +35,10 @@ Last updated: 2026-12-18 for v1.14.0 (terminal polish and ergonomics): live `use
   streak fix (`Activity.swift`), parameterized calendar metrics/tool aggregation, Keychain-free
   XCTest guard and Swift 6 warning cleanup in `OAuthLoginService.swift`, OAuth scope tooltip,
   12 new tests in `HardeningTests.swift`
-- [ ] v1.14.0 Terminal polish and ergonomics (in progress on `develop`): live `user:profile`
-  scope verification recorded, opt-in menu-bar threshold tinting, opt-in global shortcuts
-  (`GlobalHotkey.swift`), multi-provider statusline sidecar and standalone `--plain` script with
-  tmux/Starship/Codex snippets, 7 new tests in `V114FeaturesTests.swift`
+- [x] v1.14.0 Terminal polish and ergonomics: live `user:profile` scope verification recorded,
+  opt-in menu-bar threshold tinting, opt-in global shortcuts (`GlobalHotkey.swift`),
+  multi-provider statusline sidecar and standalone `--plain` script with tmux/Starship/Codex
+  snippets, 7 new tests in `V114FeaturesTests.swift`
 - [ ] Exploratory: real prepaid balance [23], WidgetKit [25] (parked, D-012). Not started, demand unvalidated.
 
 ## What is true now

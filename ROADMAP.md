@@ -31,7 +31,7 @@ Status detail lives in [STATE.md](STATE.md); decisions in [docs/DECISIONS.md](do
 | v1.11.0 | Fallback depth (history, custom script, activity/streaks) | ✅ | shipped v1.11.0 |
 | v1.12.0 | Multi-account Claude [24] | ✅ | shipped v1.12.0 |
 | v1.13.0 | Hardening (multi-monitor, timezones/DST, wake/midnight, scope) | ✅ | shipped v1.13.0 |
-| v1.14.0 | Ergonomics (global hotkeys, threshold tinting, multi-provider statusline) | 🔄 | in progress on `develop` |
+| v1.14.0 | Ergonomics (global hotkeys, threshold tinting, multi-provider statusline) | ✅ | shipped v1.14.0 |
 | Exploratory | Prepaid balance [23], widgets [25] | ⏸ | validate demand first (widgets: D-012) |
 | Exploratory | Sparkle beta channel | ⏸ | when outside testers exist (D-013) |
 
