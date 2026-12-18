@@ -209,6 +209,7 @@ struct SettingsView: View {
             authDetail
         }
         .padding(.vertical, 8)
+        .help(oauthScopeDescription(fallbackActive: OAuthConfig.scopeFallbackActive()))
     }
 
     private var authIsSignedIn: Bool {
@@ -465,6 +466,7 @@ struct SettingsView: View {
         }
         .padding(.leading, 38)
         .padding(.bottom, 8)
+        .help(oauthScopeDescription(fallbackActive: OAuthConfig.scopeFallbackActive()))
     }
 
     private var secondaryAuthSubtitle: String {

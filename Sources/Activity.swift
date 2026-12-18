@@ -5,12 +5,13 @@ import Foundation
 /// Current run of consecutive active days ending today (or yesterday, if today
 /// has no activity yet — so the streak doesn't read as "broken" mid-morning).
 func currentStreak(activeDays: Set<Date>, today: Date, calendar: Calendar = .current) -> Int {
+    let normalized = Set(activeDays.map { calendar.startOfDay(for: $0) })
     var day = calendar.startOfDay(for: today)
-    if !activeDays.contains(day) {
+    if !normalized.contains(day) {
         day = calendar.date(byAdding: .day, value: -1, to: day) ?? day
     }
     var streak = 0
-    while activeDays.contains(day) {
+    while normalized.contains(day) {
         streak += 1
         guard let prev = calendar.date(byAdding: .day, value: -1, to: day) else { break }
         day = prev
@@ -21,7 +22,9 @@ func currentStreak(activeDays: Set<Date>, today: Date, calendar: Calendar = .cur
 /// Longest run of consecutive active days in the set (the visible window).
 func longestStreak(activeDays: Set<Date>, calendar: Calendar = .current) -> Int {
     guard !activeDays.isEmpty else { return 0 }
-    let sorted = activeDays.map { calendar.startOfDay(for: $0) }.sorted()
+    // Deduplicate after normalizing to startOfDay so multiple timestamps on the
+    // same calendar day (including repeated DST fall-back hours) never split a run.
+    let sorted = Set(activeDays.map { calendar.startOfDay(for: $0) }).sorted()
     var best = 1, run = 1
     for i in 1..<sorted.count {
         if calendar.date(byAdding: .day, value: 1, to: sorted[i - 1]) == sorted[i] {

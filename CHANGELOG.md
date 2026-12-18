@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.0] — Hardening
+
+### Fixed
+- **Multi-monitor window placement & off-screen rescue.** Settings, Dashboard,
+  and Wrapped now open on the display where you clicked the menu bar (handling
+  macOS separate Spaces, menu-bar-strip click coordinates, and negative left-monitor
+  origins). Fixed Dashboard's autosaved position being overwritten on launch, and
+  automatically rescue windows stranded on a disconnected display.
+- **Wake, display-change, timezone, and midnight resilience.** Re-evaluates
+  staleness and refreshes on wake from sleep, refreshes the menu-bar icon and
+  rescues visible windows on display changes, and immediately rolls over "Today"
+  metrics, streaks, and clock-time resets across midnight or timezone travel.
+- **DST & duplicate-day streak normalization.** Deduplicated same-day timestamps
+  in `longestStreak` and `currentStreak` so repeated fall-back DST hours or
+  multiple timestamps on the same calendar day never split a streak.
+- **Keychain-safe unit tests & zero Release warnings.** Prevented unsigned test
+  hosts from touching a signed build's Keychain item during `XCTest`, and
+  resolved the Swift 6 `ImplicitStrongCapture` warning in `OAuthLoginService`.
+
+### Added
+- **OAuth scope posture tooltip.** Hovering over the Claude sign-in rows in
+  Settings shows the exact least-privilege scope requested on sign-in
+  (`user:profile` only, or the temporary 30-day fallback).
+- **Timezone, DST, and multi-monitor test coverage.** 12 new hardening tests
+  covering multi-monitor placement, disconnected-display rescue, spring-forward
+  (23h) and fall-back (25h) DST transitions, extreme/fractional timezones, and
+  12h/24h locale formatting.
+
 ## [1.12.0] — Multi-account Claude
 
 ### Added

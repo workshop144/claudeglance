@@ -65,13 +65,13 @@ struct ToolLogLine: Decodable {
 /// Resumed and forked sessions copy earlier lines into a new jsonl file, so the
 /// same call can appear in several files. Calls are counted once per tool_use id,
 /// the way `aggregateMetrics` counts usage once per message/request.
-func aggregateToolUsage(jsonlContents: [String], now: Date) -> ToolBreakdown {
-    aggregateToolUsage(entries: TranscriptParser().entries(in: jsonlContents), now: now)
+func aggregateToolUsage(jsonlContents: [String], now: Date, calendar: Calendar = .current) -> ToolBreakdown {
+    aggregateToolUsage(entries: TranscriptParser().entries(in: jsonlContents), now: now, calendar: calendar)
 }
 
 /// The aggregation proper, over already-decoded transcript entries (the cached path).
-func aggregateToolUsage(entries: [TranscriptEntry], now: Date) -> ToolBreakdown {
-    let cal = Calendar.current
+func aggregateToolUsage(entries: [TranscriptEntry], now: Date, calendar: Calendar = .current) -> ToolBreakdown {
+    let cal = calendar
     let startMonth = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? cal.startOfDay(for: now)
 
     var toolCounts: [String: Int] = [:]

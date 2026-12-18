@@ -85,6 +85,15 @@ func oauthScopes(fallback: Bool) -> String {
     fallback ? OAuthConfig.fallbackScopes : OAuthConfig.minimalScopes
 }
 
+/// Human-readable description of the OAuth scope requested on sign-in, surfaced
+/// as a Settings tooltip so users can verify least-privilege posture.
+func oauthScopeDescription(fallbackActive: Bool) -> String {
+    if fallbackActive {
+        return "Sign-in requests \(OAuthConfig.fallbackScopes) (30-day fallback after server scope refusal). Never requests org:create_api_key."
+    }
+    return "Sign-in requests minimal scope (\(OAuthConfig.minimalScopes) only). Never requests org:create_api_key."
+}
+
 /// Whether a scope fallback recorded at `since` still applies at `now`. A date in the
 /// future (clock moved back) does not count: the cost is one extra sign-in, never a
 /// wider scope than needed.
@@ -694,10 +703,12 @@ final class OAuthLoginService: ObservableObject {
     /// may no longer read (access denied at the prompt, or undecodable) is deleted
     /// so it doesn't linger; the user signs in again.
     private func reclaimStoredCredentials() -> StoredCredentials? {
-        // Unit tests run inside a host copy of the app: never rewrite or delete a
-        // developer's real sign-in from a test build.
+        // Unit tests run inside an unsigned host copy of the app: never read,
+        // rewrite, or delete a developer's real Keychain item from a test build
+        // (reading a Developer ID-owned item from an unsigned test host also
+        // blocks headless/local test runs on a macOS Keychain ACL prompt).
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
-            return loadCredentials()
+            return nil
         }
         let (status, data) = OAuthLoginService.copyCredentialsData(service: keychainServiceName)
         let decoded = data.flatMap { try? JSONDecoder().decode(StoredCredentials.self, from: $0) }
@@ -732,16 +743,17 @@ final class OAuthLoginService: ObservableObject {
         pendingState = stateValue
         state = .awaitingBrowser
 
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             do {
-                let port = try await callbackServer.start(expectedState: stateValue) { [weak self] code, returnedState in
+                let port = try await self.callbackServer.start(expectedState: stateValue) { [weak self] code, returnedState in
                     guard let self else { return }
                     Task { @MainActor in
                         await self.completeLogin(code: code, returnedState: returnedState, requireState: true)
                     }
                 }
                 let redirect = OAuthConfig.loopbackRedirectURI(port: port)
-                pendingRedirectURI = redirect
+                self.pendingRedirectURI = redirect
                 let url = buildAuthorizationURL(redirectURI: redirect,
                                                 state: stateValue,
                                                 challenge: codeChallenge(for: verifier),
@@ -752,7 +764,7 @@ final class OAuthLoginService: ObservableObject {
                 // owns the UI now, so don't tear it down with the paste fallback.
             } catch {
                 // Couldn't listen locally (sandbox/firewall) — use the paste flow.
-                beginManualLogin()
+                self.beginManualLogin()
             }
         }
     }
