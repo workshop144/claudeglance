@@ -45,6 +45,40 @@ enum StatusLineSetup {
         return "\"statusLine\": " + object
     }
 
+    /// Standalone shell command for tmux, zsh/fish prompts, or terminal wrappers
+    /// while running `agy` or `codex` (skips reading stdin so it never blocks).
+    static func standaloneCommand(forPath path: String = installURL.path) -> String {
+        shellCommand(forPath: path) + " --plain"
+    }
+
+    /// Ready-to-paste tmux `status-right` snippet using the standalone script.
+    static func tmuxSnippet(forPath path: String = installURL.path) -> String {
+        let cmd = standaloneCommand(forPath: path)
+        return "set -g status-right \"#(\(cmd))\""
+    }
+
+    /// Ready-to-paste Starship (`~/.config/starship.toml`) custom module snippet
+    /// so any terminal session (including `agy` and `codex`) shows ClaudeGlance.
+    static func starshipSnippet(forPath path: String = installURL.path) -> String {
+        let escapedPath = path
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return """
+        [custom.claudeglance]
+        command = "\\\"\(escapedPath)\\\" --plain"
+        when = "test -f '$HOME/Library/Application Support/ClaudeGlance/status.json'"
+        format = "[$output]($style) "
+        style = "dimmed white"
+        """
+    }
+
+    /// Codex CLI (`~/.codex/config.toml`) native `[tui]` status_line snippet
+    /// surfacing Codex's built-in 5h and weekly quota items.
+    static let codexTuiSnippet: String = """
+    [tui]
+    status_line = ["model-with-reasoning", "current-dir", "git-branch", "context-remaining", "five-hour-limit", "weekly-limit"]
+    """
+
     // MARK: - Install the script
 
     /// Copy the bundled script into `~/.claude` and mark it executable. Returns the

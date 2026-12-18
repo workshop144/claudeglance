@@ -44,6 +44,8 @@ final class SettingsManager: ObservableObject {
     func setShowUptimeHistory(_ enabled: Bool) { settings.showUptimeHistory = enabled }
     func setShowRemaining(_ enabled: Bool) { settings.showRemaining = enabled }
     func setShowMenuBarIcon(_ enabled: Bool) { settings.showMenuBarIcon = enabled }
+    func setTintMenuBarByThreshold(_ enabled: Bool) { settings.tintMenuBarByThreshold = enabled }
+    func setGlobalShortcutEnabled(_ enabled: Bool) { settings.globalShortcutEnabled = enabled }
     func setUsageRefreshMinutes(_ minutes: Int) { settings.usageRefreshMinutes = clampedRefreshMinutes(minutes) }
     func setFallbackSlots(secondary: ProviderID?, tertiary: ProviderID?) {
         let norm = normalizedFallbackSlots(secondary: secondary, tertiary: tertiary)
