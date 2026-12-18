@@ -42,6 +42,10 @@ struct AppSettings: Codable {
     var showRemaining: Bool = false
     // [21] Show the menu-bar icon/glyph. Off = text-only menu bar.
     var showMenuBarIcon: Bool = true
+    // Opt-in menu-bar threshold tinting (amber at warning, red at critical).
+    var tintMenuBarByThreshold: Bool = false
+    // Opt-in global keyboard shortcuts (⌃⌥G open menu, ⌃⌥P cycle provider).
+    var globalShortcutEnabled: Bool = false
     // [22] How often to poll the OAuth usage endpoint, in minutes (1–30).
     var usageRefreshMinutes: Int = 5
 
@@ -102,6 +106,8 @@ struct AppSettings: Codable {
         showUptimeHistory = try c.decodeIfPresent(Bool.self, forKey: .showUptimeHistory) ?? false
         showRemaining = try c.decodeIfPresent(Bool.self, forKey: .showRemaining) ?? false
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? true
+        tintMenuBarByThreshold = try c.decodeIfPresent(Bool.self, forKey: .tintMenuBarByThreshold) ?? false
+        globalShortcutEnabled = try c.decodeIfPresent(Bool.self, forKey: .globalShortcutEnabled) ?? false
         usageRefreshMinutes = try c.decodeIfPresent(Int.self, forKey: .usageRefreshMinutes) ?? 5
         let decodedSec = try c.decodeIfPresent(FallbackSlot.self, forKey: .secondaryFallbackSlot) ?? .gemini
         let decodedTert = try c.decodeIfPresent(FallbackSlot.self, forKey: .tertiaryFallbackSlot) ?? .none

@@ -45,7 +45,9 @@ Open the menu for the glance:
   composite **session health grade** (`Today's health: B+`).
 
 Percentages can show **remaining headroom** (`84% left`) instead of used (`16%`),
-and the menu-bar icon can be hidden for a text-only bar — both in Settings.
+optionally **tint amber/red** when approaching warning/critical thresholds, hide
+the menu-bar icon for a text-only bar, and toggle **global keyboard shortcuts**
+(`⌃⌥G` to open the menu, `⌃⌥P` to cycle active providers) — all opt-in in Settings.
 
 Mirrors the data on `claude.ai/settings/usage`.
 
@@ -154,32 +156,42 @@ model/tool — from the same local logs. The preview window offers **Save**, **C
 and the macOS **Share** sheet. All computed locally; nothing leaves your machine
 until you choose to share it.
 
-## Claude Code statusline
+## Terminal & CLI statusline (Claude Code, tmux, Starship, Codex)
 
-ClaudeGlance can put its usage numbers right in your Claude Code sessions, as a
-[statusline](https://docs.claude.com/en/docs/claude-code/statusline):
+ClaudeGlance can put its live usage numbers — including active fallback providers
+(`Ø →Gemini 57%/21% · 3h12m`) — right in your Claude Code sessions, as a
+[statusline](https://docs.claude.com/en/docs/claude-code/statusline), or in any
+terminal running `agy` or `codex`:
 
 ```
 Opus 4.8  5h 35% · 7d 71%
+Ø →Gemini 57%/21% · 3h12m
 ```
 
 It works by reusing the numbers the app already has: ClaudeGlance writes its
-current usage to a small JSON sidecar each poll, and a bundled shell script reads
-that file. No extra API calls, no log parsing per render — the line just reflects
-whatever the menu bar is showing (so it needs the app running).
+current usage (and active fallback state) to a small JSON sidecar each poll, and
+a bundled shell script reads that file. No extra API calls, no log parsing per
+render — the line just reflects whatever the menu bar is showing (so it needs the
+app running).
 
-**Set it up** from **Settings › Claude Code statusline**:
+**Set it up** from **Settings › Terminal & CLI statusline**:
 
-- **Install script & copy snippet** — copies `claudeglance-statusline.sh` into
-  `~/.claude` and puts the `settings.json` snippet on your clipboard to paste in.
-- **Add to settings.json** — does the wiring for you, after backing up your
-  existing `~/.claude/settings.json` (timestamped). Restart your Claude Code
-  sessions to see it.
+- **Add to settings.json** — installs `claudeglance-statusline.sh` into `~/.claude`
+  and wires it into `~/.claude/settings.json` (after saving a timestamped backup).
+- **Install & copy snippet** — installs the script and copies the JSON snippet for
+  manual setup.
+- **Copy tmux / Copy Starship** — installs the standalone script (`--plain` skips
+  stdin so it never blocks) and copies a ready-to-paste `tmux` `status-right` or
+  Starship `[custom.claudeglance]` TOML block so your terminal stays synced while
+  using `agy` or `codex`.
+- **Copy Codex `[tui]`** — copies Codex CLI's native `[tui] status_line` block
+  (`five-hour-limit`, `weekly-limit`) for `~/.codex/config.toml`.
 
-The model name comes from Claude Code's own statusline context; the `5h · 7d`
-segment is ClaudeGlance's. Power users can build a custom line from the full
-sidecar at `~/Library/Application Support/ClaudeGlance/status.json` (it also carries
-today's cost/tokens, reset countdowns, burn rate, and an on-pace ETA).
+The model name comes from Claude Code's own statusline context; the usage segment
+is ClaudeGlance's. Power users can build a custom line from the full sidecar at
+`~/Library/Application Support/ClaudeGlance/status.json` (which also carries
+`activeProvider`, `fallbackLabel`, `fallbackLine`, today's cost/tokens, reset
+countdowns, burn rate, and an on-pace ETA).
 
 ## Requirements
 

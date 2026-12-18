@@ -31,6 +31,11 @@ struct StatusExport: Codable, Equatable {
     let monthCostUSD: Double
     let todayTokens: Int
 
+    // Multi-provider fallback state (optional; nil when Claude-only).
+    let activeProvider: String?
+    let fallbackLabel: String?
+    let fallbackLine: String?
+
     /// The ready-to-print default line (usage only) — so the shell script needs no
     /// formatting logic and stays consistent with the app. Never contains a double
     /// quote, so a jq-less reader can extract it with a simple sed.
@@ -39,8 +44,37 @@ struct StatusExport: Codable, Equatable {
 
 /// The default statusline string — usage only [#27], in the app's quiet voice:
 /// "5h 35% · 7d 71%", with "· Sonnet 40%" appended only when Sonnet has weekly
-/// usage (mirroring the menu, which hides a zero Sonnet row). Pure/testable.
-func statusLineText(fiveHourPct: Int, sevenDayPct: Int, sonnetPct: Int?) -> String {
+/// usage (mirroring the menu, which hides a zero Sonnet row).
+/// When an active fallback is supplied:
+/// - If Claude is capped at 100%, mirrors the menu bar's muted collapse:
+///   "Ø →Gemini 57%/21% · 3h12m"
+/// - Otherwise appends the fallback readout:
+///   "5h 35% · 7d 71% →Gemini 57%/21% · 3h12m"
+/// Pure/testable; strips double quotes from labels to preserve jq-less sed extraction.
+func statusLineText(
+    fiveHourPct: Int,
+    sevenDayPct: Int,
+    sonnetPct: Int?,
+    fallbackLabel: String? = nil,
+    fallbackLine: String? = nil
+) -> String {
+    let cleanLabel = fallbackLabel?
+        .replacingOccurrences(of: "\"", with: "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let cleanFallback = fallbackLine?
+        .replacingOccurrences(of: "\"", with: "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+
+    if let label = cleanLabel, !label.isEmpty,
+       let fb = cleanFallback, !fb.isEmpty {
+        if max(fiveHourPct, sevenDayPct) >= 100 {
+            return "\u{00D8} \u{2192}\(label) \(fb)"
+        }
+        var parts = ["5h \(fiveHourPct)%", "7d \(sevenDayPct)%"]
+        if let sonnetPct, sonnetPct > 0 { parts.append("Sonnet \(sonnetPct)%") }
+        return parts.joined(separator: " · ") + " \u{2192}\(label) \(fb)"
+    }
+
     var parts = ["5h \(fiveHourPct)%", "7d \(sevenDayPct)%"]
     if let sonnetPct, sonnetPct > 0 { parts.append("Sonnet \(sonnetPct)%") }
     return parts.joined(separator: " · ")
@@ -61,6 +95,9 @@ let statusLineNoDataText = "ClaudeGlance: no data yet"
 /// reader can tell how old they are.
 func buildStatusExport(usage: UsageSnapshot, burn: BurnEstimate?, metrics: UsageMetrics,
                        hasLoaded: Bool = true, signedIn: Bool = true,
+                       activeProvider: ProviderID = .claude,
+                       fallbackLabel: String? = nil,
+                       fallbackLine: String? = nil,
                        now: Date = Date()) -> StatusExport {
     let iso = ISO8601DateFormatter()
     iso.formatOptions = [.withInternetDateTime]
@@ -73,7 +110,9 @@ func buildStatusExport(usage: UsageSnapshot, burn: BurnEstimate?, metrics: Usage
     } else {
         line = statusLineText(fiveHourPct: usage.fiveHourUtilization,
                               sevenDayPct: usage.sevenDayUtilization,
-                              sonnetPct: usage.sevenDaySonnetUtilization)
+                              sonnetPct: usage.sevenDaySonnetUtilization,
+                              fallbackLabel: fallbackLabel,
+                              fallbackLine: fallbackLine)
     }
 
     // ETA only when on pace to hit the 5h cap before it resets (same rule the menu
@@ -99,6 +138,9 @@ func buildStatusExport(usage: UsageSnapshot, burn: BurnEstimate?, metrics: Usage
         todayCostUSD: metrics.todayCostUSD,
         monthCostUSD: metrics.monthCostUSD,
         todayTokens: metrics.todayTokens,
+        activeProvider: activeProvider.rawValue,
+        fallbackLabel: fallbackLabel,
+        fallbackLine: fallbackLine,
         line: line
     )
 }
@@ -114,12 +156,28 @@ final class StatusLineExporter {
     /// Snapshot current state from the services and persist it async.
     func export(now: Date = Date()) {
         let auth = OAuthLoginService.shared
+        let pm = ProviderManager.shared
+        let settings = SettingsManager.shared.settings
+        let fbProvider = pm.inlineMenuBarFallback
+        let fbLabel = fbProvider.map { pm.displayName(for: $0) }
+        let fbLine: String? = fbProvider.map { fb in
+            inlineFallbackValueText(
+                snapshot: pm.snapshot(for: fb),
+                hasLoaded: pm.hasLoaded(fb),
+                hasError: pm.error(for: fb) != nil,
+                showRemaining: settings.showRemaining,
+                now: now
+            )
+        }
         let payload = buildStatusExport(
             usage: UsageService.shared.currentUsage,
             burn: UsageService.shared.fiveHourBurn,
             metrics: MetricsService.shared.metrics,
             hasLoaded: UsageService.shared.hasLoaded,
             signedIn: menuBarAuthPrompt(for: auth.state, hasCredentials: auth.isSignedIn) != .signIn,
+            activeProvider: pm.activeProvider,
+            fallbackLabel: fbLabel,
+            fallbackLine: fbLine,
             now: now)
         io.async { StatusLineExporter.write(payload, to: StatusLineExporter.fileURL) }
     }
