@@ -206,6 +206,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             name: .claudeGlanceShareWrapped,
             object: nil
         )
+
+        // Multi-monitor & menu-bar persistence: rescue off-screen windows and
+        // refresh the status item whenever displays connect, disconnect, or rearrange.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screenParametersDidChange),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+
+        // Timezone and midnight rollover resilience: re-bucket local activity
+        // and update clock-time reset displays immediately on travel or day change.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(systemClockOrCalendarDidChange),
+            name: .NSSystemTimeZoneDidChange,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(systemClockOrCalendarDidChange),
+            name: .NSCalendarDayChanged,
+            object: nil
+        )
+
+        // Wake from sleep: re-evaluate staleness and refresh immediately if stale.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(systemDidWake),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -1079,11 +1111,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.isReleasedWhenClosed = false
             window.addTitlebarAccessoryViewController(titleAccessory("Wrapped"))
             window.addTitlebarAccessoryViewController(closeAccessory(for: window))
-            window.center()
             wrappedWindow = window
         }
         // Rebuild the content each open so the card reflects the latest numbers.
-        wrappedWindow?.contentViewController = NSHostingController(rootView: WrappedView(stats: stats))
+        if let wrappedWindow {
+            wrappedWindow.contentViewController = NSHostingController(rootView: WrappedView(stats: stats))
+            placeWindow(wrappedWindow, statusItemFrame: statusItem?.button?.window?.frame, respectExisting: wrappedWindow.isVisible)
+        }
         NSApp.activate(ignoringOtherApps: true)
         wrappedWindow?.makeKeyAndOrderFront(nil)
     }
@@ -1095,6 +1129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if tab == .usage {
             dashboardModel.selectedUsageProvider = usageProvider
         }
+        var restoredAutosave = false
         if dashboardWindow == nil {
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
@@ -1111,9 +1146,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                         context: contextService))
             window.addTitlebarAccessoryViewController(titleAccessory("Dashboard"))
             window.addTitlebarAccessoryViewController(closeAccessory(for: window))
-            window.setFrameAutosaveName("ClaudeGlanceDashboard")
-            window.center()
+            restoredAutosave = window.setFrameAutosaveName("ClaudeGlanceDashboard")
             dashboardWindow = window
+        } else {
+            restoredAutosave = true
+        }
+        if let dashboardWindow {
+            placeWindow(dashboardWindow, statusItemFrame: statusItem?.button?.window?.frame, respectExisting: restoredAutosave)
         }
         NSApp.activate(ignoringOtherApps: true)
         dashboardWindow?.makeKeyAndOrderFront(nil)
@@ -1246,11 +1285,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // lights center vertically. Content sits below — no scroll bleed.
             window.addTitlebarAccessoryViewController(titleAccessory("Settings"))
             window.addTitlebarAccessoryViewController(closeAccessory(for: window))
-            window.center()
             settingsWindow = window
+        }
+        if let settingsWindow {
+            placeWindow(settingsWindow, statusItemFrame: statusItem?.button?.window?.frame, respectExisting: settingsWindow.isVisible)
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func screenParametersDidChange() {
+        for window in [settingsWindow, dashboardWindow, wrappedWindow].compactMap({ $0 }) where window.isVisible {
+            placeWindow(window, statusItemFrame: statusItem?.button?.window?.frame, respectExisting: true)
+        }
+        updateStatusItemAppearance()
+    }
+
+    @objc private func systemClockOrCalendarDidChange() {
+        metricsService.refresh()
+        updateStatusItemAppearance()
+        StatusLineExporter.shared.export()
+    }
+
+    @objc private func systemDidWake() {
+        updateStatusItemAppearance()
+        if usageService.hasLoaded && isStale(lastUpdated: usageService.currentUsage.lastUpdated) {
+            usageService.fetchUsage()
+        }
+        metricsService.refresh()
     }
 
     private func titleAccessory(_ title: String) -> NSTitlebarAccessoryViewController {
