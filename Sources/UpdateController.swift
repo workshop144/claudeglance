@@ -1,9 +1,13 @@
 import AppKit
 import Combine
+#if !MAC_APP_STORE
 import Sparkle
+#endif
 
-/// Owns Sparkle's updater [13]. Starts it only when `UpdatePolicy` allows, and exposes
-/// the two things Settings shows: the automatic-check switch and "Check now".
+/// Owns Sparkle's updater [13] on direct-download builds. On Mac App Store
+/// builds (`MAC_APP_STORE`), Sparkle is omitted entirely (Guideline 2.4.5(iv))
+/// and updates are managed by the App Store.
+#if !MAC_APP_STORE
 final class UpdateController: NSObject, ObservableObject, SPUStandardUserDriverDelegate {
     static let shared = UpdateController()
 
@@ -67,3 +71,18 @@ final class UpdateController: NSObject, ObservableObject, SPUStandardUserDriverD
         }
     }
 }
+#else
+final class UpdateController: NSObject, ObservableObject {
+    static let shared = UpdateController()
+
+    let policy: UpdatePolicy = .appStore
+    @Published private(set) var automaticallyChecks = false
+    @Published private(set) var canCheckForUpdates = false
+
+    private override init() { super.init() }
+
+    func start() {}
+    func setAutomaticallyChecks(_ on: Bool) {}
+    func checkNow() {}
+}
+#endif

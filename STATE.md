@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-12-18 for v1.14.0 (terminal polish and ergonomics): live `user:profile` scope check verified on 2026-12-18 (`oauthScopeFallbackSince` unset after sign-out/sign-in on v1.13.0), opt-in menu-bar threshold tinting (`tintMenuBarByThreshold`), opt-in global shortcuts (`⌃⌥G` open menu, `⌃⌥P` cycle active provider via `GlobalHotkey.swift`), multi-provider statusline sidecar (`activeProvider`, `fallbackLabel`, `fallbackLine`, `Ø →Provider` collapse), standalone `--plain` mode in `claudeglance-statusline.sh` plus tmux/Starship/Codex `[tui]` copy snippets in Settings, updated CHANGELOG/README/ROADMAP, and 7 new tests in `V114FeaturesTests.swift`. Ready for PR to `main` and v1.14.0 release.
+Last updated: 2026-12-18 for Mac App Store build flavor (`ClaudeGlanceMAS` / Glance for Claude): added separate sandboxed MAS target in `project.yml` (`-DMAC_APP_STORE`, zero Sparkle, App Sandbox entitlements, `Info-MAS.plist`, `PrivacyInfo.xcprivacy`), security-scoped folder bookmark access (`SandboxFolderAccess.swift`) for optional local Claude Code logs, `UpdatePolicy.appStore`, `just build-mas`, `docs/PRIVACY.md`, `docs/MAS-SUBMISSION.md`, and `Tests/MASFlavorTests.swift`. Direct-download `ClaudeGlance` target unchanged.
 
 ## Phases (release lines)
 
@@ -296,11 +296,11 @@ check in CI, Keychain item re-created per build, PKCE plus loopback state bindin
   app the team ships; each repo should get its own `<repo>-ci` API key.
 - SPARKLE_ED_PRIVATE_KEY set 2026-11-11; sparkle_ed25519.key backed up to the LastPass note
   "Workshop144 secrets" (operator confirmed). Losing the key strands every installed copy.
-- Mac App Store (reviewed 2026-11-08, not started): not viable as built. Blockers are the
-  App Sandbox (off; ~/.claude reads and settings.json writes need folder grants), the reused
-  Claude Code OAuth client id, and the "Claude" name (guideline 5.2). Needs Anthropic's
-  answer on the last two before any code. Also missing for MAS: PrivacyInfo.xcprivacy,
-  LSApplicationCategoryType, ITSAppUsesNonExemptEncryption.
+- Mac App Store (2026-12-18): separate sandboxed target `ClaudeGlanceMAS` ("Glance for Claude",
+  bundle id `io.github.broots144.GlanceForClaude`) built and verified (`just build-mas`):
+  App Sandbox enabled, zero Sparkle, `PrivacyInfo.xcprivacy`, `LSApplicationCategoryType`,
+  `ITSAppUsesNonExemptEncryption = false`, opt-in security-scoped folder bookmark for `~/.claude`,
+  `docs/PRIVACY.md`, and `docs/MAS-SUBMISSION.md`. Ready for operator upload to App Store Connect.
 - Swift 6 concurrency note (`ImplicitStrongCapture` in `OAuthLoginService.swift`) resolved in v1.13.0.
 
 ## Next

@@ -13,6 +13,7 @@ struct SettingsView: View {
     @ObservedObject private var codexService = CodexUsageService.shared
     @ObservedObject private var customService = CustomScriptUsageService.shared
     @ObservedObject private var providerManager = ProviderManager.shared
+    @ObservedObject private var sandboxAccess = SandboxFolderAccess.shared
 
     // Browser-OAuth sign-in: the code the user pastes back from the callback page.
     @State private var pastedCode: String = ""
@@ -159,7 +160,11 @@ struct SettingsView: View {
                                value: $usageRefreshMinutes, range: 1...30) { settingsManager.setUsageRefreshMinutes($0) }
 
                     rowDivider
+                    #if MAC_APP_STORE
+                    localLogsAccessSection
+                    #else
                     statusLineSection
+                    #endif
 
                     rowDivider
                     historySection
@@ -316,7 +321,7 @@ struct SettingsView: View {
                         providerManager.setFallbackSlots(secondary: norm.secondary, tertiary: norm.tertiary)
                     }
                 )) {
-                    ForEach(FallbackSlot.allCases) { slot in
+                    ForEach(FallbackSlot.availableChoices) { slot in
                         Text(slot.displayName).tag(slot)
                     }
                 }
@@ -326,6 +331,7 @@ struct SettingsView: View {
             .padding(.vertical, 8)
 
             if secondaryFallbackSlot != .none {
+                #if !MAC_APP_STORE
                 HStack(spacing: 14) {
                     rowIcon("2.circle", color: providerManager.tertiaryAutoActivated ? .accentColor : .secondary)
                     VStack(alignment: .leading, spacing: 2) {
@@ -354,6 +360,7 @@ struct SettingsView: View {
                     .frame(width: 155)
                 }
                 .padding(.vertical, 8)
+                #endif
 
                 if secondaryFallbackSlot == .claudeSecondary || tertiaryFallbackSlot == .claudeSecondary {
                     secondaryClaudeConfigSection
@@ -430,12 +437,14 @@ struct SettingsView: View {
                     ) { settingsManager.setGeminiAutoEnableThreshold($0) }
                 }
 
+                #if !MAC_APP_STORE
                 toggleRow(
                     icon: "flame",
                     title: "Include fallback logs in activity & streak",
                     description: "Fold local Antigravity and Codex transcripts into Today's tokens, streak, heatmap, and cost charts.",
                     isOn: $includeFallbackActivity
                 ) { settingsManager.setIncludeFallbackActivity($0) }
+                #endif
 
                 ForEach(providerManager.activeFallbacks) { provider in
                     HStack(spacing: 8) {
@@ -550,7 +559,7 @@ struct SettingsView: View {
     }
 
     private var tertiarySlotChoices: [FallbackSlot] {
-        FallbackSlot.allCases.filter { $0 == .none || $0 != secondaryFallbackSlot }
+        FallbackSlot.availableChoices.filter { $0 == .none || $0 != secondaryFallbackSlot }
     }
 
     private var manualFallbackSubtitle: String {
@@ -817,6 +826,42 @@ struct SettingsView: View {
             .padding(.vertical, 8)
         }
     }
+
+    #if MAC_APP_STORE
+    private var localLogsAccessSection: some View {
+        HStack(alignment: .top, spacing: 14) {
+            rowIcon("folder.badge.gearshape", color: sandboxAccess.hasGrantedAccess ? .green : .secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Local Claude Code logs (optional)")
+                    .font(.system(size: 13, weight: .medium))
+                Text(sandboxAccess.grantedDisplayPath.map {
+                    "Granted read-only access to \($0). Powers Today's tokens, streaks, cost breakdown, and context window."
+                } ?? "Cloud quota works automatically without folder access. Optionally grant read-only access to ~/.claude to enable local activity, streaks, cost, and context-window views.")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    HoverButton(title: sandboxAccess.hasGrantedAccess ? "Change folder…" : "Grant access to ~/.claude…") {
+                        if sandboxAccess.promptForFolderAccess() {
+                            MetricsService.shared.refresh()
+                            ContextWindowService.shared.refresh()
+                        }
+                    }
+                    if sandboxAccess.hasGrantedAccess {
+                        HoverButton(title: "Revoke") {
+                            sandboxAccess.revokeAccess()
+                            MetricsService.shared.refresh()
+                            ContextWindowService.shared.refresh()
+                        }
+                    }
+                }
+                .padding(.top, 2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
+    }
+    #endif
 
     private var statusLineSection: some View {
         HStack(alignment: .top, spacing: 14) {
