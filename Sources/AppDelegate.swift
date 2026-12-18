@@ -87,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let event = self.providerManager.evaluateSecondaryUsage(.claudeSecondary)
                 self.handleFallbackTransition(event)
                 self.updateStatusItemAppearance()
+                StatusLineExporter.shared.export()
             }
             .store(in: &cancellables)
 
@@ -105,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 self.providerManager.syncWithSettings()
                 self.updateStatusItemAppearance()
+                StatusLineExporter.shared.export()
             }
             .store(in: &cancellables)
 
@@ -115,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let event = self.providerManager.evaluateSecondaryUsage(.gemini)
                 self.handleFallbackTransition(event)
                 self.updateStatusItemAppearance()
+                StatusLineExporter.shared.export()
             }
             .store(in: &cancellables)
 
@@ -131,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let event = self.providerManager.evaluateSecondaryUsage(.codex)
                 self.handleFallbackTransition(event)
                 self.updateStatusItemAppearance()
+                StatusLineExporter.shared.export()
             }
             .store(in: &cancellables)
 
@@ -147,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let event = self.providerManager.evaluateSecondaryUsage(.custom)
                 self.handleFallbackTransition(event)
                 self.updateStatusItemAppearance()
+                StatusLineExporter.shared.export()
             }
             .store(in: &cancellables)
 
@@ -159,7 +164,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         providerManager.$activeProvider
             .combineLatest(providerManager.$secondaryAutoActivated, providerManager.$tertiaryAutoActivated)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.updateStatusItemAppearance() }
+            .sink { [weak self] _ in
+                self?.updateStatusItemAppearance()
+                StatusLineExporter.shared.export()
+            }
             .store(in: &cancellables)
 
         // An error or the first real snapshot changes what the menu bar shows
@@ -238,9 +246,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             name: NSWorkspace.didWakeNotification,
             object: nil
         )
+
+        // Opt-in global shortcuts (⌃⌥G open menu, ⌃⌥P cycle active provider).
+        GlobalHotkeyManager.shared.onOpenMenu = { [weak self] in
+            self?.openMenuFromHotkey()
+        }
+        GlobalHotkeyManager.shared.onCycleProvider = { [weak self] in
+            self?.cycleActiveProviderFromHotkey()
+        }
+        GlobalHotkeyManager.shared.setEnabled(settingsManager.settings.globalShortcutEnabled)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        GlobalHotkeyManager.shared.unregister()
         usageService.stopPolling()
         secondaryClaudeService.stopPolling()
         geminiService.stopPolling()
@@ -1349,7 +1367,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func settingsDidChange() {
         providerManager.syncWithSettings()
+        GlobalHotkeyManager.shared.setEnabled(settingsManager.settings.globalShortcutEnabled)
         updateStatusItemAppearance()
+        StatusLineExporter.shared.export()
         // Turning on a context option shows data now, not at the next tick: the
         // scan was paused while nothing showed it, so whatever it holds is stale.
         let contextNeeded = contextService.isNeeded()
@@ -1361,6 +1381,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lastIncludeFallbackActivity = includeFallback
             metricsService.refresh()
         }
+    }
+
+    private func openMenuFromHotkey() {
+        statusItem.button?.performClick(nil)
+    }
+
+    private func cycleActiveProviderFromHotkey() {
+        let next = nextCycledProvider(
+            current: providerManager.activeProvider,
+            activeFallbacks: providerManager.activeFallbacks
+        )
+        guard next != providerManager.activeProvider else { return }
+        providerManager.setActiveProvider(next)
+        updateStatusItemAppearance()
+        StatusLineExporter.shared.export()
     }
 
     private func handleFallbackTransition(_ event: (upstream: ProviderID, provider: ProviderID, transition: FallbackTransition)?) {
@@ -1450,20 +1485,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             claudeLoaded: loaded,
             fallbackActive: inlineFallback != nil
         )
+        let claudeColor = menuBarUsageColor(
+            peakUtilization: loaded ? max(snapshot.fiveHourUtilization, snapshot.sevenDayUtilization) : 0,
+            warningThreshold: settings.warningThreshold,
+            criticalThreshold: settings.criticalThreshold,
+            enabled: settings.tintMenuBarByThreshold
+        )
         if collapsedClaude, let fb = inlineFallback {
             let fbName = providerManager.displayName(for: fb)
+            let fbSnap = providerManager.snapshot(for: fb)
+            let fbLoaded = providerManager.hasLoaded(fb)
             let valueText = inlineFallbackValueText(
-                snapshot: providerManager.snapshot(for: fb),
-                hasLoaded: providerManager.hasLoaded(fb),
+                snapshot: fbSnap,
+                hasLoaded: fbLoaded,
                 hasError: providerManager.error(for: fb) != nil,
                 showRemaining: settings.showRemaining
+            )
+            let fbColor = menuBarUsageColor(
+                peakUtilization: fbLoaded ? fbSnap.peakUtilization : 0,
+                warningThreshold: settings.warningThreshold,
+                criticalThreshold: settings.criticalThreshold,
+                enabled: settings.tintMenuBarByThreshold
             )
             title.append(NSAttributedString(
                 string: "\u{00D8} \u{2192}\(fbName) ",
                 attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
             title.append(NSAttributedString(
                 string: valueText,
-                attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+                attributes: [.font: font, .foregroundColor: fbColor]))
             if button.toolTip == nil {
                 if let fbErr = providerManager.error(for: fb) {
                     button.toolTip = fbErr
@@ -1481,17 +1530,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !segments.isEmpty {
                 title.append(NSAttributedString(
                     string: segments.joined(separator: " · "),
-                    attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+                    attributes: [.font: font, .foregroundColor: claudeColor]))
             }
             // When a fallback is active (auto-prepared at 99% or manually
             // enabled), surface its live readout right alongside Claude.
             if let fb = inlineFallback {
                 let fbName = providerManager.displayName(for: fb)
+                let fbSnap = providerManager.snapshot(for: fb)
+                let fbLoaded = providerManager.hasLoaded(fb)
                 let valueText = inlineFallbackValueText(
-                    snapshot: providerManager.snapshot(for: fb),
-                    hasLoaded: providerManager.hasLoaded(fb),
+                    snapshot: fbSnap,
+                    hasLoaded: fbLoaded,
                     hasError: providerManager.error(for: fb) != nil,
                     showRemaining: settings.showRemaining
+                )
+                let fbColor = menuBarUsageColor(
+                    peakUtilization: fbLoaded ? fbSnap.peakUtilization : 0,
+                    warningThreshold: settings.warningThreshold,
+                    criticalThreshold: settings.criticalThreshold,
+                    enabled: settings.tintMenuBarByThreshold
                 )
                 let sep = title.length > 0 ? " \u{2192}" : ""
                 title.append(NSAttributedString(
@@ -1499,7 +1556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
                 title.append(NSAttributedString(
                     string: valueText,
-                    attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+                    attributes: [.font: font, .foregroundColor: fbColor]))
                 if button.toolTip == nil, let fbErr = providerManager.error(for: fb) {
                     button.toolTip = fbErr
                 }
@@ -1620,9 +1677,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             string: segments.isEmpty ? displayName : "\(displayName) ",
             attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
         if !segments.isEmpty {
+            let valueColor = menuBarUsageColor(
+                peakUtilization: loaded ? snapshot.peakUtilization : 0,
+                warningThreshold: settings.warningThreshold,
+                criticalThreshold: settings.criticalThreshold,
+                enabled: settings.tintMenuBarByThreshold
+            )
             title.append(NSAttributedString(
                 string: segments.joined(separator: " · "),
-                attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+                attributes: [.font: font, .foregroundColor: valueColor]))
         }
 
         let pace = snapshot.fiveHour?.resetAt.map {

@@ -13,6 +13,7 @@
 		03CE7DE684796ED66631D751 /* ActivityArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64613ACC113520771A55CBD2 /* ActivityArchive.swift */; };
 		08768C509388764D5866CFA3 /* StatusHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 054F822A413107C0E6AE613C /* StatusHistoryTests.swift */; };
 		0A5539902838346BC1CC4924 /* MetricsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58363E6825D4E0B111A03DFD /* MetricsService.swift */; };
+		0D560114B16A2B5189FAAD11 /* GlobalHotkey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47EC1C2D8C2EB2B917E5FDC6 /* GlobalHotkey.swift */; };
 		16BF940B052B4A948B9B1147 /* StatusLineExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7122E4ED4E2E86D4A2CC15E /* StatusLineExportTests.swift */; };
 		227E4B50B0C1AB3D14F120DF /* StorageAndServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20CCC751B4F5DAEC7E624CDE /* StorageAndServiceTests.swift */; };
 		247EBCD88392C2D8294642B2 /* WindowPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = E774FBF2A53CAB3369CCFE04 /* WindowPlacement.swift */; };
@@ -59,6 +60,7 @@
 		DC313BEF77D3899745D72858 /* OAuthLoginTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A36FA88E079EA2A96CE3E701 /* OAuthLoginTests.swift */; };
 		DD75D1F2509353074C95CE82 /* StatusLineExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57AA60810E166F2247382514 /* StatusLineExport.swift */; };
 		DE46270266505DDAAA2AFDFC /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 2035541B534AD1F738B874A3 /* Sparkle */; };
+		ECABA159B6B8701519665AF3 /* V114FeaturesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BECB159D75B28F663B10AEE5 /* V114FeaturesTests.swift */; };
 		EE03B28A6FDCF419578F9309 /* HistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01DF3C6B8EDFEDE6A749C2F0 /* HistoryStore.swift */; };
 		F132079F85A7CCDD36607874 /* ToolUsage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D669BEFDE86EF5611899941 /* ToolUsage.swift */; };
 		F228D6812CD9ABAA0B73B62A /* BurnRate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A990F191E512F052132FC6BF /* BurnRate.swift */; };
@@ -99,6 +101,7 @@
 		43285A0918E2B6249471B9C3 /* claudeglance-statusline.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "claudeglance-statusline.sh"; sourceTree = "<group>"; };
 		4398E2F05CF55A6F687BA545 /* ContextWindowService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextWindowService.swift; sourceTree = "<group>"; };
 		43E22A09D819EC196BC19410 /* HardeningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardeningTests.swift; sourceTree = "<group>"; };
+		47EC1C2D8C2EB2B917E5FDC6 /* GlobalHotkey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotkey.swift; sourceTree = "<group>"; };
 		4833BF2BAC908370F76F3D12 /* HistoryBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryBackup.swift; sourceTree = "<group>"; };
 		49ACE0A9954AE2900B722F7A /* ClaudePaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudePaths.swift; sourceTree = "<group>"; };
 		4CE07708A62734AC31E712C7 /* UpdatePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatePolicy.swift; sourceTree = "<group>"; };
@@ -132,6 +135,7 @@
 		B36FB16856DC48803542CAE5 /* HistoryPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryPersistenceTests.swift; sourceTree = "<group>"; };
 		B5FAA19C65F3AD7620FFF5DC /* CodexUsageService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexUsageService.swift; sourceTree = "<group>"; };
 		B7122E4ED4E2E86D4A2CC15E /* StatusLineExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusLineExportTests.swift; sourceTree = "<group>"; };
+		BECB159D75B28F663B10AEE5 /* V114FeaturesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V114FeaturesTests.swift; sourceTree = "<group>"; };
 		BFB13756E77042753C1B7CAB /* CopyUsage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyUsage.swift; sourceTree = "<group>"; };
 		CD69DF6900409BF9A03F064A /* WrappedCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WrappedCard.swift; sourceTree = "<group>"; };
 		D200048597B4157291EE1A2F /* UsageData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageData.swift; sourceTree = "<group>"; };
@@ -190,6 +194,7 @@
 				15B60109596823E8B3049AE5 /* DashboardView.swift */,
 				A0C6D6D402E74C158E05D997 /* FallbackActivity.swift */,
 				848D5FAD653850ADDAA3DED4 /* GeminiUsageService.swift */,
+				47EC1C2D8C2EB2B917E5FDC6 /* GlobalHotkey.swift */,
 				4833BF2BAC908370F76F3D12 /* HistoryBackup.swift */,
 				A151385E73DAC680D30C981D /* HistoryStorage.swift */,
 				01DF3C6B8EDFEDE6A749C2F0 /* HistoryStore.swift */,
@@ -256,6 +261,7 @@
 				20CCC751B4F5DAEC7E624CDE /* StorageAndServiceTests.swift */,
 				8DA46D8F9DC7D8576E2BA10C /* UpdatePolicyTests.swift */,
 				1949DB119DBBF5FE0F65D2A4 /* UsageServiceTests.swift */,
+				BECB159D75B28F663B10AEE5 /* V114FeaturesTests.swift */,
 				D3FF9EBD17B7B96B3A223C27 /* WrappedCardTests.swift */,
 			);
 			path = Tests;
@@ -375,6 +381,7 @@
 				227E4B50B0C1AB3D14F120DF /* StorageAndServiceTests.swift in Sources */,
 				67595229FD19EE3BDF827CDE /* UpdatePolicyTests.swift in Sources */,
 				641791CDCB279ABBC08D042E /* UsageServiceTests.swift in Sources */,
+				ECABA159B6B8701519665AF3 /* V114FeaturesTests.swift in Sources */,
 				FB58AC8C346887E986EF1C21 /* WrappedCardTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -396,6 +403,7 @@
 				A8F5786D359DC59F12661A93 /* DashboardView.swift in Sources */,
 				7B930ACC4BF32684915055F0 /* FallbackActivity.swift in Sources */,
 				73CD74AA2CF9F5CA2BB8C97C /* GeminiUsageService.swift in Sources */,
+				0D560114B16A2B5189FAAD11 /* GlobalHotkey.swift in Sources */,
 				B9BB427F4B25FF58AF2F12BE /* HistoryBackup.swift in Sources */,
 				FA56861CCC28E18AC4658376 /* HistoryStorage.swift in Sources */,
 				EE03B28A6FDCF419578F9309 /* HistoryStore.swift in Sources */,
@@ -495,7 +503,7 @@
 				GIT_BRANCH = "";
 				GIT_COMMIT = "";
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.13.0;
+				MARKETING_VERSION = 1.14.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -623,7 +631,7 @@
 				GIT_BRANCH = "";
 				GIT_COMMIT = "";
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.13.0;
+				MARKETING_VERSION = 1.14.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = NO;

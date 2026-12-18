@@ -37,6 +37,8 @@ struct SettingsView: View {
     @State private var showUptimeHistory: Bool = false
     @State private var showRemaining: Bool = false
     @State private var showMenuBarIcon: Bool = true
+    @State private var tintMenuBarByThreshold: Bool = false
+    @State private var globalShortcutEnabled: Bool = false
     @State private var usageRefreshMinutes: Int = 5
     @State private var secondaryFallbackSlot: FallbackSlot = .gemini
     @State private var tertiaryFallbackSlot: FallbackSlot = .none
@@ -91,6 +93,12 @@ struct SettingsView: View {
                     toggleRow(icon: "menubar.rectangle", title: "Show menu-bar icon",
                               description: "Show the icon/gauge in the menu bar. Off = a text-only menu bar.",
                               isOn: $showMenuBarIcon) { settingsManager.setShowMenuBarIcon($0) }
+                    toggleRow(icon: "paintpalette", title: "Tint menu bar at thresholds",
+                              description: "Color menu-bar percentages amber at warning and red at critical thresholds.",
+                              isOn: $tintMenuBarByThreshold) { settingsManager.setTintMenuBarByThreshold($0) }
+                    toggleRow(icon: "keyboard", title: "Global keyboard shortcuts",
+                              description: "Press ⌃⌥G to open the menu, or ⌃⌥P to cycle between Claude and active fallbacks.",
+                              isOn: $globalShortcutEnabled) { settingsManager.setGlobalShortcutEnabled($0) }
                     toggleRow(icon: "arrow.left.arrow.right", title: "Show remaining, not used",
                               description: "Display headroom (\"84% left\") instead of utilization (\"16%\").",
                               isOn: $showRemaining) { settingsManager.setShowRemaining($0) }
@@ -814,11 +822,12 @@ struct SettingsView: View {
         HStack(alignment: .top, spacing: 14) {
             rowIcon("terminal")
             VStack(alignment: .leading, spacing: 6) {
-                Text("Claude Code statusline")
+                Text("Terminal & CLI statusline")
                     .font(.system(size: 13, weight: .medium))
-                Text("Show these usage numbers (5h · 7d) at the bottom of your Claude Code sessions, sourced from ClaudeGlance.")
+                Text("Show ClaudeGlance's live usage (and active fallbacks like Ø →Gemini) inside Claude Code, or in tmux / Starship / Codex while running agy or codex.")
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 // The two buttons are alternatives — you only need one. The "or"
                 // between them makes that explicit.
                 HStack(spacing: 8) {
@@ -829,7 +838,13 @@ struct SettingsView: View {
                     HoverButton(title: "Install & copy snippet") { installStatusLine() }
                 }
                 .padding(.top, 2)
-                Text("Pick one: “Add to settings.json” installs the script and wires it up for you (backs up settings.json first). “Install & copy snippet” is the manual route — it installs the script and copies the snippet to paste in yourself.")
+                HStack(spacing: 8) {
+                    HoverButton(title: "Copy tmux") { copyTerminalSnippet(.tmux) }
+                    HoverButton(title: "Copy Starship") { copyTerminalSnippet(.starship) }
+                    HoverButton(title: "Copy Codex [tui]") { copyTerminalSnippet(.codex) }
+                }
+                .padding(.top, 2)
+                Text("Claude Code: “Add to settings.json” wires the script automatically (backs up settings.json first). For agy or codex sessions, drop the standalone `--plain` script into tmux/Starship or paste Codex's native `[tui]` block into ~/.codex/config.toml.")
                     .font(.system(size: 10))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -877,6 +892,37 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .onHover { hovering = $0 }
+        }
+    }
+
+    private enum TerminalSnippetTarget {
+        case tmux, starship, codex
+    }
+
+    private func copyTerminalSnippet(_ target: TerminalSnippetTarget) {
+        do {
+            let text: String
+            let note: String
+            switch target {
+            case .tmux:
+                let url = try StatusLineSetup.installScript()
+                text = StatusLineSetup.tmuxSnippet(forPath: url.path)
+                note = "Installed \(prettyPath(url)) and copied tmux status-right snippet."
+            case .starship:
+                let url = try StatusLineSetup.installScript()
+                text = StatusLineSetup.starshipSnippet(forPath: url.path)
+                note = "Installed \(prettyPath(url)) and copied Starship TOML module — paste into ~/.config/starship.toml."
+            case .codex:
+                text = StatusLineSetup.codexTuiSnippet
+                note = "Copied Codex [tui] status_line block — paste into ~/.codex/config.toml (or run /statusline in Codex)."
+            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            statusLineError = false
+            statusLineMessage = note
+        } catch {
+            statusLineError = true
+            statusLineMessage = error.localizedDescription
         }
     }
 
@@ -969,6 +1015,8 @@ struct SettingsView: View {
         showUptimeHistory = settingsManager.settings.showUptimeHistory
         showRemaining = settingsManager.settings.showRemaining
         showMenuBarIcon = settingsManager.settings.showMenuBarIcon
+        tintMenuBarByThreshold = settingsManager.settings.tintMenuBarByThreshold
+        globalShortcutEnabled = settingsManager.settings.globalShortcutEnabled
         usageRefreshMinutes = settingsManager.settings.usageRefreshMinutes
         secondaryFallbackSlot = settingsManager.settings.secondaryFallbackSlot
         tertiaryFallbackSlot = settingsManager.settings.tertiaryFallbackSlot

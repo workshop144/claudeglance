@@ -1,6 +1,6 @@
 # Current Build State
 
-Last updated: 2026-12-18 for v1.13.0 (hardening): multi-monitor window placement and off-screen rescue (`WindowPlacement.swift`), display/wake/timezone/midnight rollover observers in `AppDelegate.swift`, DST and duplicate-timestamp streak normalization in `Activity.swift`, parameterized calendars in `MetricsService.swift` and `ToolUsage.swift`, locale/timezone `formatClockTime`, Keychain-free XCTest guard and Swift 6 `ImplicitStrongCapture` cleanup in `OAuthLoginService.swift`, OAuth scope posture tooltip in `SettingsView.swift`, updated CHANGELOG/ROADMAP, and 12 hardening tests in `HardeningTests.swift`. Ready for PR to `main` and v1.13.0 release.
+Last updated: 2026-12-18 for v1.14.0 (terminal polish and ergonomics): live `user:profile` scope check verified on 2026-12-18 (`oauthScopeFallbackSince` unset after sign-out/sign-in on v1.13.0), opt-in menu-bar threshold tinting (`tintMenuBarByThreshold`), opt-in global shortcuts (`⌃⌥G` open menu, `⌃⌥P` cycle active provider via `GlobalHotkey.swift`), multi-provider statusline sidecar (`activeProvider`, `fallbackLabel`, `fallbackLine`, `Ø →Provider` collapse), standalone `--plain` mode in `claudeglance-statusline.sh` plus tmux/Starship/Codex `[tui]` copy snippets in Settings, updated CHANGELOG/README/ROADMAP, and 7 new tests in `V114FeaturesTests.swift`. Ready for PR to `main` and v1.14.0 release.
 
 ## Phases (release lines)
 
@@ -35,6 +35,10 @@ Last updated: 2026-12-18 for v1.13.0 (hardening): multi-monitor window placement
   streak fix (`Activity.swift`), parameterized calendar metrics/tool aggregation, Keychain-free
   XCTest guard and Swift 6 warning cleanup in `OAuthLoginService.swift`, OAuth scope tooltip,
   12 new tests in `HardeningTests.swift`
+- [x] v1.14.0 Terminal polish and ergonomics: live `user:profile` scope verification recorded,
+  opt-in menu-bar threshold tinting, opt-in global shortcuts (`GlobalHotkey.swift`),
+  multi-provider statusline sidecar and standalone `--plain` script with tmux/Starship/Codex
+  snippets, 7 new tests in `V114FeaturesTests.swift`
 - [ ] Exploratory: real prepaid balance [23], WidgetKit [25] (parked, D-012). Not started, demand unvalidated.
 
 ## What is true now
@@ -268,10 +272,9 @@ Open Lows (documented, count toward A):
   (`org:create_api_key user:profile user:inference`) until the user signs out and back in.
   No forced re-login on upgrade: it would sign every user out for a risk that needs a
   prior token theft. The CHANGELOG tells users to re-sign-in to narrow their token.
-- Blocked on the operator: the `user:profile`-only sign-in has not had a live browser sign-in
-  yet (an agent does not grant OAuth consent unasked). Next step: on 1.8.3, sign out,
-  sign in, check that usage loads. If the server refuses it for scope, the app falls back on
-  its own (one extra sign-in). If the authorize page itself errors, revert the scope line.
+- Done (2026-12-18): live browser sign-out and sign-in on v1.13.0 succeeded with minimal
+  `user:profile` scope only (`oauthScopeFallbackSince` remained unset in UserDefaults, zero
+  fallback triggered).
 - Done (was blocked on money): DMG not notarized. Signed and notarized since 1.8.4
   (2026-11-10, `spctl`: "Notarized Developer ID").
 - Accepted: `pull_request` rule needs 0 approvals (single maintainer; autonomous merges).
@@ -317,7 +320,5 @@ work. Each release now reaches DMG and cask installs by itself.
    release Gatekeeper step fails closed). Spike bundle ids
    io.github.broots144.WidgetSpike(.Widget) are throwaway; never reuse them.
 
-2. Operator: sign out and in once to confirm the `user:profile` scope (see Security). If the
-   authorize page errors, revert the scope line; a scope 403 falls back on its own.
-3. Hardening list in ROADMAP.md (timezone correctness, multi-monitor placement) has no
-   tests yet; pick one and add a test first. Big-jsonl streaming is done (TranscriptCache).
+2. Live `user:profile` scope check is done (verified 2026-12-18 on v1.13.0).
+3. Hardening tests (timezone/DST, multi-monitor placement) landed in v1.13.0 (`HardeningTests.swift`). Next track after v1.14.0: separate sandboxed Mac App Store build flavor.

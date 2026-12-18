@@ -15,8 +15,22 @@
 
 SIDECAR="$HOME/Library/Application Support/ClaudeGlance/status.json"
 
-# Claude Code's stdin context — optional, only used as a prefix, only with jq.
-stdin_json="$(cat 2>/dev/null)"
+# Claude Code pipes a JSON context on stdin (model, cwd, …). We use the model's
+# display name as a prefix when jq is available; the usage segment comes entirely
+# from the sidecar. Pass `--plain` (or run from an interactive TTY like tmux /
+# Starship / zsh while using `agy` or `codex`) to skip reading stdin so the script
+# returns immediately without blocking.
+plain_mode=false
+for arg in "$@"; do
+  case "$arg" in
+    --plain|--no-stdin) plain_mode=true ;;
+  esac
+done
+
+stdin_json=""
+if [ "$plain_mode" = "false" ] && [ ! -t 0 ]; then
+  stdin_json="$(cat 2>/dev/null)"
+fi
 model=""
 if command -v jq >/dev/null 2>&1 && [ -n "$stdin_json" ]; then
   model="$(printf '%s' "$stdin_json" | jq -r '.model.display_name // empty' 2>/dev/null)"

@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.0] — Terminal polish & ergonomics
+
+### Added
+- **Opt-in menu-bar threshold tinting.** Turn on **Settings › Tint menu bar at
+  thresholds** (off by default) to color menu-bar percentages amber at your
+  warning threshold and red at your critical threshold, for both Claude and
+  active fallback providers.
+- **Opt-in global keyboard shortcuts.** Turn on **Settings › Global keyboard
+  shortcuts** (off by default, uses Carbon `RegisterEventHotKey` with zero
+  Accessibility permissions required) for `⌃⌥G` to open the ClaudeGlance menu
+  and `⌃⌥P` to cycle between Claude and active fallbacks from anywhere.
+- **Multi-provider terminal & CLI statusline.** `status.json` now includes
+  `activeProvider`, `fallbackLabel`, and `fallbackLine`, mirroring the
+  `Ø →Provider` collapse when Claude is capped. `claudeglance-statusline.sh` now
+  skips stdin on interactive TTYs and supports `--plain` so it works cleanly in
+  tmux, Starship, or zsh/fish while running `agy` or `codex`, with one-click
+  **Copy tmux**, **Copy Starship**, and **Copy Codex `[tui]`** buttons in
+  Settings.
+
+### Verified
+- Live sign-out and sign-in confirmed Anthropic accepts ClaudeGlance's minimal
+  `user:profile`-only OAuth scope without triggering the 30-day fallback.
+
 ## [1.13.0] — Hardening
 
 ### Fixed
